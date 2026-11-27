@@ -1,6 +1,6 @@
 # Gearbox on Antigravity
 
-Gemini is the primary orchestrator; Claude Code is the independent architecture challenger, creative director and reviewer. Main control-plane must not write product files. Use `scripts/gemini_claude_router.py` to select Gemini/Claude, then isolated worktrees and approved worker packets. No Codex runtime calls in Antigravity mode.
+Gemini is the primary orchestrator; Claude Code is the independent architecture challenger, creative director and reviewer. Main control-plane must not write product files. Use `scripts/gemini_claude_router.py`, `scripts/model_router.py --provider-set gemini-claude`, `scripts/review_router.py --provider-set gemini-claude --implementation-engine gemini`, and `scripts/route_task.py --antigravity` to select Gemini/Claude, then dispatch isolated worktrees via `scripts/gemini_worker.py` (with `--model` and `--effort`) and `scripts/claude_review_worker.py`. No Codex runtime calls in Antigravity mode.
 
 Before invoking a legacy skill, read its `SKILL.md` and the relevant Gearbox references. Legacy Codex or Claude-only orchestration instructions are not executable here until adapted; report `MIGRATION_BLOCKED` rather than silently bypassing capabilities or review policy.
 

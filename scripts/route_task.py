@@ -3,8 +3,31 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
+
+GEMINI_SPECIALIST_MAP = {
+    "gpt-6-luna": "gemini-4-hydrogen-low",
+    "gpt-6.2-sol": "gemini-4-neon-medium",
+    "gpt-6.2-astra": "gemini-4-carbon-high",
+}
+
+
+def _adapt_for_antigravity(payload: dict) -> dict:
+    out = dict(payload)
+    for prefix in ("", "review_", "delegate_", "owner_", "executor_", "reviewer_", "comp_generator_", "builder_"):
+        eng_key = f"{prefix}engine"
+        mod_key = f"{prefix}model"
+        eff_key = f"{prefix}effort"
+        if out.get(eng_key) == "codex":
+            out[eng_key] = "gemini"
+            model = out.get(mod_key)
+            if model == "gpt-6.2-sol" and out.get(eff_key) == "high":
+                out[mod_key] = "gemini-4-neon-high"
+            elif model in GEMINI_SPECIALIST_MAP:
+                out[mod_key] = GEMINI_SPECIALIST_MAP[model]
+    return out
 
 import game_asset_router
 import product_quality_router
@@ -29,6 +52,7 @@ def route_task(
     image_generation_available:bool=False,
     image_model:str="gpt-image-2.5-flare",
     image_edit_model:str="gpt-image-2.5-sunburst",
+    antigravity:bool=False,
 ):
     registry=load_registry()
     entry=registry.get("task_routes",{}).get(task_kind)
@@ -53,6 +77,8 @@ def route_task(
     else:
         raise SystemExit(f"unknown router backend: {router}")
     payload=asdict(result) if is_dataclass(result) else dict(result)
+    if antigravity:
+        payload = _adapt_for_antigravity(payload)
     return {
         "schema_version":1,
         "task_kind":task_kind,
@@ -83,6 +109,7 @@ def main()->int:
     ap.add_argument("--image-generation-available",action="store_true")
     ap.add_argument("--image-model",default="gpt-image-2.5-flare")
     ap.add_argument("--image-edit-model",default="gpt-image-2.5-sunburst")
+    ap.add_argument("--antigravity",action="store_true",default=os.environ.get("GEARBOX_ENGINE_POLICY")=="gemini-claude")
     args=ap.parse_args()
     if args.self_test:
         self_test(); return 0
@@ -95,6 +122,7 @@ def main()->int:
         image_generation_available=args.image_generation_available,
         image_model=args.image_model,
         image_edit_model=args.image_edit_model,
+        antigravity=args.antigravity,
     )
     print(json.dumps(payload,indent=2,ensure_ascii=False))
     blocked=bool(payload["route"].get("blocked",False))

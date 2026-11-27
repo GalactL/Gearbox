@@ -23,7 +23,7 @@ Extract one compact **Global Constraints** block, then split work into the small
 - context pointers, not pasted bulk; `read_paths` for research/facts files another task writes (the scheduler holds the reader until that task is done);
 - `required_capabilities`, including explicit `[]`;
 - specialist `task_kind` when applicable;
-- concrete route from `scripts/route_task.py` for registered specialist kinds;
+- concrete route from `scripts/route_task.py` (with `--antigravity` in Antigravity mode) for registered specialist kinds;
 - implementation decisions a capable worker cannot safely choose alone;
 - focused verification, including test credibility for behavior-bearing tests;
 - optional same-shape `batch_key`/members;

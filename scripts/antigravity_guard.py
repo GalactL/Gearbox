@@ -12,8 +12,15 @@ from pathlib import Path
 
 FRONT = {"issue", "loop", "flow", "resume", "continue-pr", "autopilot", "reverse"}
 MUTATIONS = {"write_to_file", "replace_file_content", "multi_replace_file_content"}
-READ = {"pwd", "ls", "rg", "grep", "head", "tail", "cat", "wc", "stat", "realpath"}
-SCRIPTS = {"run_state.py", "route_task.py", "gemini_worker.py", "claude_review_worker.py", "gemini_claude_router.py", "worktree_manager.py", "issue_preflight.py", "evidence.py", "child_jobs.py", "usage_ledger.py"}
+READ = {"pwd", "ls", "rg", "grep", "head", "tail", "cat", "wc", "stat", "realpath", "rtk", "rtk.exe"}
+SCRIPTS = {
+    "run_state.py", "route_task.py", "gemini_worker.py", "claude_review_worker.py",
+    "gemini_claude_router.py", "model_router.py", "review_router.py", "final_review_router.py",
+    "worktree_manager.py", "issue_preflight.py", "evidence.py", "child_jobs.py",
+    "usage_ledger.py", "precompute.py", "plan_guard.py", "quality_plan.py",
+    "capabilities.py", "change_surface.py", "verification_plan.py", "probe_plan.py",
+    "coverage_matrix.py", "gate_result.py",
+}
 
 
 def marker(event):
@@ -50,8 +57,9 @@ def shell_allowed(command):
     if exe == "git":
         offset = 3 if len(argv) > 3 and argv[1] == "-C" else 1
         return len(argv) > offset and argv[offset] in {"status", "diff", "show", "log", "rev-parse", "ls-files", "merge-base", "cat-file", "diff-tree", "check-ignore"}
-    if exe in {"python", "python3"} and len(argv) > 1:
-        return "/scripts/" in argv[1].replace("\\", "/") and Path(argv[1]).name in SCRIPTS
+    if exe in {"python", "python3", "py", "python.exe", "python3.exe", "py.exe"} and len(argv) > 1:
+        norm = argv[1].replace("\\", "/")
+        return ("/scripts/" in norm or norm.startswith("scripts/")) and Path(argv[1]).name in SCRIPTS
     return False
 
 
@@ -88,6 +96,8 @@ def self_test():
     event = {"conversationId": "s", "workspacePaths": ["/tmp/project"], "lastUserInput": "/gearbox:issue 7"}
     assert front_door(event) == "issue"
     assert shell_allowed("git status")
+    assert shell_allowed("rtk git status")
+    assert shell_allowed("rtk.exe gain")
     assert shell_allowed("python3 /plugin/scripts/gemini_worker.py --self-test")
     for command in ("git add .", "rm -rf .", "python3 foo.py", "git status && touch a"):
         assert not shell_allowed(command)

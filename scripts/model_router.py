@@ -3,7 +3,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from dataclasses import asdict, dataclass
+
+GEMINI_MODELS = {
+    "economy": "gemini-4-hydrogen-low",
+    "standard": "gemini-4-neon-medium",
+    "deep": "gemini-4-neon-high",
+    "frontier": "gemini-4-carbon-high",
+}
 
 CHEAP_KINDS = {
     "docs", "changelog", "formatting", "metadata", "fixtures",
@@ -38,6 +46,12 @@ class Route:
 
 def route(args: argparse.Namespace) -> Route:
     kind = args.task_kind
+    gemini_mode = getattr(args, "provider_set", "codex") == "gemini-claude"
+    economy_model = GEMINI_MODELS["economy"] if gemini_mode else args.luna_model
+    standard_model = GEMINI_MODELS["standard"] if gemini_mode else args.sol_model
+    deep_model = GEMINI_MODELS["deep"] if gemini_mode else args.sol_model
+    frontier_model = GEMINI_MODELS["frontier"] if gemini_mode else args.astra_model
+
     score = BASE.get(kind, 2)
     score += RISK[args.risk]
     score += AMBIGUITY[args.ambiguity]
@@ -54,11 +68,11 @@ def route(args: argparse.Namespace) -> Route:
         return Route(
             tier="bounded",
             model_class="economy",
-            model=args.luna_model,
+            model=economy_model,
             effort=effort,
             score=score,
             frontier=False,
-            rationale=f"{kind} is hard-capped to Luna-class work; expensive reasoning is not justified for the deliverable",
+            rationale=f"{kind} is hard-capped to economy-class work; expensive reasoning is not justified for the deliverable",
         )
 
     exceptional_shape = (
@@ -79,18 +93,18 @@ def route(args: argparse.Namespace) -> Route:
         return Route(
             tier="exceptional",
             model_class="frontier",
-            model=args.astra_model,
+            model=frontier_model,
             effort=effort,
             score=score,
             frontier=True,
-            rationale=f"{reason}; Astra is reserved for exceptional escalation only",
+            rationale=f"{reason}; frontier model is reserved for exceptional escalation only",
         )
 
     if score <= 2:
-        return Route("bounded", "economy", args.luna_model, "low", score, False, "bounded deterministic work")
+        return Route("bounded", "economy", economy_model, "low", score, False, "bounded deterministic work")
     if score <= 6:
-        return Route("normal", "standard", args.sol_model, "medium", score, False, "ordinary engineering work; Sol is the default coding model")
-    return Route("deep", "standard", args.sol_model, "high", score, False, "deep engineering task; stay on Sol and raise effort before considering Astra")
+        return Route("normal", "standard", standard_model, "medium", score, False, "ordinary engineering work; standard model is default")
+    return Route("deep", "standard", deep_model, "high", score, False, "deep engineering task; raise depth before considering frontier")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -104,6 +118,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--luna-model", default="gpt-6-luna")
     p.add_argument("--sol-model", default="gpt-6.2-sol")
     p.add_argument("--astra-model", default="gpt-6.2-astra")
+    p.add_argument("--provider-set", choices=["codex", "gemini-claude"],
+                   default="gemini-claude" if os.environ.get("GEARBOX_ENGINE_POLICY") == "gemini-claude" else "codex")
     p.add_argument("--force-frontier", action="store_true")
     p.add_argument("--frontier-high", action="store_true", help="Allow Astra/high on an already frontier-worthy task.")
     p.add_argument("--json", action="store_true")

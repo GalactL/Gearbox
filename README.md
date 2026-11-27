@@ -174,6 +174,7 @@ Guide complet : **[Reverse engineering avec Gearbox et REA](docs/reverse-enginee
 | `--models hybrid` | Autorise Gearbox à choisir Claude ou Codex tâche par tâche. En hybrid, l'implémentation est revue par le fournisseur opposé. |
 | `--models claude-heavy` | Favorise Claude pour l'implémentation, tout en pouvant garder Codex comme reviewer/outillage si disponible. |
 | `--models codex-heavy` | Favorise Codex pour l'implémentation. |
+| `--models gemini-heavy` | Favorise Gemini (Hydrogen/Neon/Carbon) pour l'implémentation, en gardant Claude pour la review et la direction créative/architecture critique. |
 | `--models ask` | Force un nouveau choix interactif de politique modèles pour le run courant. |
 | `--no-codex` | Désactive Codex pour ce run. |
 | `--workers N` | Limite le nombre de workers parallèles. |

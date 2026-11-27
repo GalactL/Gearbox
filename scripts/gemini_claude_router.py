@@ -15,36 +15,55 @@ ARCHITECTURE = {"architecture", "domain-modeling", "architecture-decision", "arc
 THREE_D = {"model-3d", "review-3d", "motion-3d"}
 
 
-def route(kind, risk="medium", complexity="medium", gemini=True, claude=True, capabilities=(), models=None):
+CLAUDE_CLI_ALIASES = {
+    "claude-opus-5-5": "opus",
+    "claude-sonnet-5-5": "sonnet",
+    "claude-haiku-5-5": "haiku",
+}
+
+
+def route(kind, risk="medium", complexity="medium", gemini=True, claude=True, capabilities=(), models=None, policy="auto"):
     models = {**MODELS, **(models or {})}
     if kind in CREATIVE:
-        provider, model, reviewer = "claude", "claude-opus-5-5", "gemini"
+        provider, model, effort, reviewer = "claude", "claude-opus-5-5", "high", "gemini"
     elif kind in ARCHITECTURE:
         # Ordinary, reversible design stays on Neon. Critical/high-complexity
         # design uses Carbon with an independent Opus adversarial review.
         provider = "gemini"
-        model = models["frontier"] if risk == "critical" or complexity == "high" else models["standard"]
+        critical_arch = risk == "critical" or complexity == "high"
+        model = models["frontier"] if critical_arch else models["standard"]
+        effort = "high" if critical_arch else "medium"
         reviewer = "claude"
     elif kind in THREE_D:
-        provider, model, reviewer = "gemini", models["frontier"], "gemini"
+        provider, model, effort, reviewer = "gemini", models["frontier"], "high", "gemini"
     elif kind in {"docs", "changelog", "metadata", "formatting", "simple-test"} and risk == "low":
-        provider, model, reviewer = "gemini", models["economy"], None
+        provider, model, effort, reviewer = "gemini", models["economy"], "low", None
+    elif policy == "claude-heavy":
+        deep_or_crit = risk == "critical" or complexity == "high" or kind in CRITICAL
+        provider = "claude"
+        model = "claude-opus-5-5" if deep_or_crit else "claude-sonnet-5-5"
+        effort = "high" if deep_or_crit else "medium"
+        reviewer = "gemini"
     elif risk == "critical" or complexity == "high" or kind in CRITICAL:
-        provider, model, reviewer = "gemini", models["deep"], "claude"
+        provider, model, effort, reviewer = "gemini", models["deep"], "high", "claude"
     else:
-        provider, model, reviewer = "gemini", models["standard"], "claude"
+        provider, model, effort, reviewer = "gemini", models["standard"], "medium", "claude"
     requires3d = kind in THREE_D
     blocked3d = requires3d and not ({"blender", "godot"} & set(capabilities))
     unavailable = not (gemini if provider == "gemini" else claude)
     unavailable_review = (reviewer == "gemini" and not gemini) or (reviewer == "claude" and not claude)
     blocked = unavailable or unavailable_review or blocked3d
+    review_model = (
+        model if reviewer == "gemini" and requires3d
+        else models["deep"] if reviewer == "gemini"
+        else "claude-opus-5-5" if reviewer == "claude" and (kind in ARCHITECTURE and (risk == "critical" or complexity == "high"))
+        else "claude-sonnet-5-5" if reviewer else None
+    )
     return {
-        "task_kind": kind, "provider": provider, "model": model,
-        "review_provider": reviewer, "review_model": model if reviewer == "gemini" and requires3d
-            else (models["deep"] if reviewer == "gemini" else
-                  "claude-opus-5-5" if reviewer == "claude" and
-                  (kind in ARCHITECTURE and (risk == "critical" or complexity == "high"))
-                  else "claude-sonnet-5-5" if reviewer else None),
+        "task_kind": kind, "model_policy": policy, "provider": provider, "model": model, "effort": effort,
+        "cli_model": CLAUDE_CLI_ALIASES.get(model, model) if provider == "claude" else model,
+        "review_provider": reviewer, "review_model": review_model,
+        "review_cli_model": CLAUDE_CLI_ALIASES.get(review_model, review_model) if reviewer == "claude" else review_model,
         "independent_review": bool(reviewer), "status": "BLOCKED" if blocked else "READY",
         "blocker": "provider/reviewer missing" if unavailable or unavailable_review else
             "Gemini Blender/Godot capability required" if blocked3d else None,
@@ -80,13 +99,14 @@ def main():
     ap.add_argument("--no-gemini", action="store_true")
     ap.add_argument("--no-claude", action="store_true")
     ap.add_argument("--gemini-capability", action="append", default=[])
+    ap.add_argument("--policy", choices=["auto", "hybrid", "gemini-heavy", "claude-heavy"], default="auto")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
         self_test()
         return
     result = route(a.task_kind, a.risk, a.complexity, not a.no_gemini,
-                   not a.no_claude, capabilities=a.gemini_capability)
+                   not a.no_claude, capabilities=a.gemini_capability, policy=a.policy)
     print(json.dumps(result, indent=2))
     if result["status"] != "READY":
         raise SystemExit(7)

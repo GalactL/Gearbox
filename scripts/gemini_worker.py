@@ -34,11 +34,26 @@ def git(repo, *args):
     return proc.stdout.strip()
 
 
-def command(bin_name, prompt, model, schema, mode):
+def command(bin_name, prompt, model, schema, mode, effort=None):
     if not model or not model.strip():
         fail("Explicit model ID required (verify with agy models)")
-    return [bin_name, "-p", prompt, "--model", model, "--mode", mode,
-            "--output-format", "json", "--json-schema", str(schema)]
+    cmd = [bin_name, "-p", prompt, "--model", model, "--mode", mode,
+           "--output-format", "json", "--json-schema", str(schema)]
+    if effort:
+        cmd.extend(["--effort", effort])
+    return cmd
+
+
+def check_capabilities(bin_name, required):
+    if not required:
+        return
+    proc = subprocess.run([bin_name, "mcp", "list"], capture_output=True, text=True)
+    if proc.returncode:
+        fail("Unable to verify Antigravity MCP capabilities: " + proc.stderr.strip())
+    available = proc.stdout.casefold()
+    missing = [cap for cap in required if cap.casefold() not in available]
+    if missing:
+        fail("Missing required Antigravity MCP capabilities: " + ", ".join(missing))
 
 
 def parse_response(raw, kind):
@@ -92,6 +107,7 @@ def main():
     ap.add_argument("--agy-bin", default="agy")
     ap.add_argument("--owned-path", action="append", default=[])
     ap.add_argument("--required-capability", action="append", default=[])
+    ap.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -106,15 +122,14 @@ def main():
         fail("Antigravity CLI missing or not authenticated")
     if args.kind == "implementation" and not args.owned_path:
         fail("Explicit owned paths required")
-    if args.required_capability:
-        fail("MCP capability preflight not yet implemented for Antigravity workers")
+    check_capabilities(args.agy_bin, args.required_capability)
     base = git(repo, "rev-parse", "HEAD")
     if git(repo, "status", "--porcelain"):
         fail("Worker worktree must be clean before execution")
     schema = SCHEMAS[args.kind]
     prompt = args.prompt.read_text(encoding="utf-8")
     mode = "plan" if args.kind == "review" else "auto"
-    cmd = command(args.agy_bin, prompt, args.model, schema, mode)
+    cmd = command(args.agy_bin, prompt, args.model, schema, mode, effort=args.effort)
     started = time.time()
     proc = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
     if proc.returncode:

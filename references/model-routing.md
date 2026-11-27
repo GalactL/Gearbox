@@ -1,6 +1,15 @@
 # Model and effort routing
 
-Gearbox treats model choice as part of the execution plan, not an invisible runtime accident. The hybrid policy deliberately uses a **small Codex registry** and varies effort before reaching for a more expensive frontier model.
+Gearbox treats model choice as part of the execution plan, not an invisible runtime accident. The hybrid policy deliberately uses a **small model registry** and varies effort before reaching for a more expensive frontier model.
+
+## Antigravity Gemini + Claude mode
+
+When running on Antigravity (`GEMINI.md`), Codex is never invoked. Use:
+- `scripts/gemini_claude_router.py` for task-kind/risk/complexity routing (`gemini-4-hydrogen-low`, `gemini-4-neon-medium`, `gemini-4-neon-high`, `gemini-4-carbon-high`, plus `claude-opus-5-5` / `claude-sonnet-5-5`);
+- `scripts/model_router.py --provider-set gemini-claude` for scored implementation routing;
+- `scripts/review_router.py --provider-set gemini-claude --implementation-engine gemini|claude` for opposite-provider review;
+- `scripts/route_task.py --antigravity` to translate specialist routes from Codex to Gemini;
+- `scripts/gemini_worker.py` (`agy` with `--model` and `--effort`) and `scripts/claude_review_worker.py` (`claude` in read-only `--permission-mode plan`, automatically mapping `claude-opus-5-5` / `claude-sonnet-5-5` to CLI aliases `opus` / `sonnet`).
 
 ## Preflight
 
@@ -9,12 +18,13 @@ Before the first implementation worker is dispatched, resolve a model policy. If
 Recommended choices:
 
 - `auto`: Gearbox chooses engine, model family and effort per task.
-- `claude-heavy`: prefer Claude workers; Codex is mainly a stateless second opinion.
-- `hybrid`: choose Claude or Codex per task. Recommended default.
+- `claude-heavy`: prefer Claude workers; Codex (or Gemini on Antigravity) is mainly a stateless second opinion.
+- `hybrid`: choose Claude or Codex (or Gemini on Antigravity) per task. Recommended default.
 - `codex-heavy`: prefer stateless Codex for bounded implementation, keep Claude for orchestration/integration/review.
+- `gemini-heavy`: prefer Gemini workers (`gemini-4-hydrogen-low`, `gemini-4-neon-medium`, `gemini-4-neon-high`, `gemini-4-carbon-high`) for implementation, keeping Claude for independent architecture challenge, creative direction, and review.
 - `custom`: user supplies allowed models and optional role constraints.
 
-`--models ask` forces the preflight for this run. `--models auto|claude-heavy|hybrid|codex-heavy` overrides the stored policy for this run. `--no-codex` removes Codex from the candidate set.
+`--models ask` forces the preflight for this run. `--models auto|claude-heavy|hybrid|codex-heavy|gemini-heavy` overrides the stored policy for this run. `--no-codex` removes Codex from the candidate set.
 
 Do not ask repeatedly once a repository policy is stored unless the user requests it or configured models are unavailable.
 

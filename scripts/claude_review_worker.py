@@ -27,10 +27,26 @@ def git(repo, *args):
     return result.stdout.strip()
 
 
-def build_command(binary, prompt, model, schema):
-    if not model:
+MODEL_ALIASES = {
+    "claude-opus-5-5": "opus",
+    "claude-sonnet-5-5": "sonnet",
+    "claude-haiku-5-5": "haiku",
+}
+
+
+def resolve_model(model):
+    if not model or not model.strip():
         fail("Explicit Claude model required")
-    return [binary, "-p", prompt, "--model", model,
+    cleaned = model.strip()
+    for prefix, alias in MODEL_ALIASES.items():
+        if cleaned == prefix or cleaned.startswith(prefix + "-"):
+            return alias
+    return cleaned
+
+
+def build_command(binary, prompt, model, schema):
+    resolved = resolve_model(model)
+    return [binary, "-p", prompt, "--model", resolved,
             "--no-session-persistence", "--output-format", "json",
             "--permission-mode", "plan", "--tools", "Read,Glob,Grep",
             "--max-turns", "8", "--json-schema", schema.read_text(encoding="utf-8")]

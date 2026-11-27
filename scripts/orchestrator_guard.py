@@ -21,7 +21,7 @@ APPROVED_SCRIPTS = {
     "plan_guard.py", "repair_findings.py", "finding_registry.py", "solutions_audit.py", "retro_bundle.py",
     "child_jobs.py", "usage_ledger.py", "autopilot.py"
 }
-READ_COMMANDS = {"pwd", "ls", "rg", "grep", "head", "tail", "cat", "wc", "stat", "realpath"}
+READ_COMMANDS = {"pwd", "ls", "rg", "grep", "head", "tail", "cat", "wc", "stat", "realpath", "rtk", "rtk.exe"}
 SHELL_META = re.compile(r"(?:\n|\r|;|&&|\|\||(?<!\\)[|<>`]|\$\()")
 
 

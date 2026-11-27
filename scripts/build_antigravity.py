@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRS = ("skills", "scripts", "references", "schemas", "rules")
-FILES = ("GEMINI.md", "hooks.json", "orchestration-registry.json", "prompt-budgets.json")
+FILES = ("hooks.json", "orchestration-registry.json", "prompt-budgets.json")
 
 
 def copytree(src, dest):
@@ -35,6 +35,10 @@ def build(destination: Path):
         src = ROOT / name
         if src.is_file():
             shutil.copy2(src, destination / name)
+    gemini_doc = ROOT / "GEMINI.md"
+    if gemini_doc.is_file():
+        (destination / "rules").mkdir(exist_ok=True)
+        shutil.copy2(gemini_doc, destination / "rules" / "GEMINI.md")
     agents = destination / "agents"
     agents.mkdir()
     (agents / "gearbox-orchestrator.md").write_text(
