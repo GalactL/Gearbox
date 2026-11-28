@@ -20,6 +20,7 @@ ALL_COMMANDS = {
     "audio-design", "level-design", "review-3d", "test-harden", "clean-tests",
     "simplify", "review", "security-audit", "learn", "clean-solutions",
     "skill-doctor", "ship", "retro", "resume", "continue-pr", "reverse", "autopilot",
+    "inspect", "video-create",
 }
 MUTATIONS = {"write_to_file", "replace_file_content", "multi_replace_file_content"}
 READ = {"pwd", "ls", "rg", "grep", "head", "tail", "cat", "wc", "stat", "realpath"}
@@ -41,12 +42,19 @@ def marker(event):
     return Path(tempfile.gettempdir()) / "gearbox-antigravity" / (digest + ".json")
 
 
-def front_door(event):
+def parse_front_door(event) -> tuple[bool, str | None]:
     prompt = event.get("lastUserInput", "")
     if not isinstance(prompt, str):
-        return None
-    match = re.match(r"^\s*/(?:gearbox[:./-])?([a-z][a-z0-9-]+)\b", prompt)
-    return match.group(1) if match else None
+        return False, None
+    match = re.match(r"^\s*/(gearbox[:./-])?([a-z][a-z0-9-]+)\b", prompt)
+    if not match:
+        return False, None
+    return bool(match.group(1)), match.group(2)
+
+
+def front_door(event):
+    _, cmd = parse_front_door(event)
+    return cmd
 
 
 def shell_allowed(command):
@@ -106,8 +114,8 @@ def evaluate(event, active):
 def run(mode, event):
     path = marker(event)
     if mode == "activate":
-        cmd = front_door(event)
-        if path and cmd in ALL_COMMANDS:
+        prefixed, cmd = parse_front_door(event)
+        if path and cmd in ALL_COMMANDS and (prefixed or cmd in FRONT):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"command": cmd}), encoding="utf-8")
         return {}
@@ -123,6 +131,9 @@ def run(mode, event):
 def self_test():
     event = {"conversationId": "s", "workspacePaths": ["/tmp/project"], "lastUserInput": "/gearbox:issue 7"}
     assert front_door(event) == "issue"
+    assert parse_front_door(event) == (True, "issue")
+    assert parse_front_door({"lastUserInput": "/issue 7"}) == (False, "issue")
+    assert parse_front_door({"lastUserInput": "/plan"}) == (False, "plan")
     assert front_door({"lastUserInput": "/gearbox:a11y-audit src"}) == "a11y-audit"
     assert front_door({"lastUserInput": "/gearbox:model-3d hero"}) == "model-3d"
     assert shell_allowed("git status")
@@ -144,11 +155,12 @@ def self_test():
     # invoke_subagent denied during any Gearbox command regardless of Model arg
     subagent_cases = [
         {"Model": "inherit", "TypeName": "research"},
+        {"Model": "flash_lite", "TypeName": "research"},
         {"Model": "flash", "TypeName": "research"},
         {"Model": "pro", "TypeName": "self"},
         {"TypeName": "research"},
     ]
-    for cmd in ("brainstorm", "issue"):
+    for cmd in ("brainstorm", "issue", "plan", "inspect", "video-create"):
         test_event = {
             "conversationId": f"self-test-{cmd}",
             "workspacePaths": ["/tmp/gearbox-self-test"],
@@ -166,6 +178,50 @@ def self_test():
             assert write_res["decision"] == expected, (cmd, write_res)
         finally:
             run("deactivate", test_event)
+
+    # Unprefixed built-in Antigravity commands (/plan, /learn) do NOT activate the guard
+    for builtin_cmd in ("plan", "learn"):
+        builtin_event = {
+            "conversationId": f"self-test-unprefixed-{builtin_cmd}",
+            "workspacePaths": ["/tmp/gearbox-self-test"],
+            "lastUserInput": f"/{builtin_cmd} something",
+            "toolCall": {"name": "invoke_subagent", "args": {"Model": "flash_lite", "TypeName": "research"}},
+        }
+        try:
+            run("deactivate", builtin_event)
+            run("activate", builtin_event)
+            res = run("check", builtin_event)
+            assert res["decision"] == "allow", (builtin_cmd, res)
+        finally:
+            run("deactivate", builtin_event)
+
+    # Unprefixed FRONT commands (/issue 7) still activate the guard
+    unprefixed_front = {
+        "conversationId": "self-test-unprefixed-issue",
+        "workspacePaths": ["/tmp/gearbox-self-test"],
+        "lastUserInput": "/issue 7",
+        "toolCall": {"name": "invoke_subagent", "args": {"Model": "flash_lite", "TypeName": "research"}},
+    }
+    try:
+        run("activate", unprefixed_front)
+        assert run("check", unprefixed_front)["decision"] == "deny"
+    finally:
+        run("deactivate", unprefixed_front)
+
+    # Corrupt/malformed marker JSON fails closed (denies invoke_subagent)
+    corrupt_event = {
+        "conversationId": "self-test-corrupt-marker",
+        "workspacePaths": ["/tmp/gearbox-self-test"],
+        "toolCall": {"name": "invoke_subagent", "args": {"Model": "flash_lite", "TypeName": "research"}},
+    }
+    corrupt_path = marker(corrupt_event)
+    assert corrupt_path is not None
+    try:
+        corrupt_path.parent.mkdir(parents=True, exist_ok=True)
+        corrupt_path.write_text("{not valid json", encoding="utf-8")
+        assert run("check", corrupt_event)["decision"] == "deny"
+    finally:
+        run("deactivate", corrupt_event)
 
     # invoke_subagent allowed when no Gearbox command is active
     inactive_event = {
