@@ -68,7 +68,7 @@
       "model-3d": {
         "engine": "gemini",
         "model": "gemini-4-carbon-high",
-        "effort": "high",
+        "effort": "medium",
         "review_engine": "gemini",
         "review_model": "gemini-4-carbon-high",
         "delegate_engine": null,
@@ -78,20 +78,20 @@
       "motion-design": {
         "engine": "claude",
         "model": "claude-opus-5-5",
-        "effort": "high",
+        "effort": "medium",
         "delegate_engine": "gemini",
         "delegate_model": "gemini-4-neon-high",
-        "delegate_effort": "high"
+        "delegate_effort": "medium"
       },
       "review-3d": {
         "engine": "gemini",
         "model": "gemini-4-carbon-high",
-        "effort": "high"
+        "effort": "medium"
       },
       "video-create": {
         "engine": "claude",
         "model": "claude-opus-5-5",
-        "effort": "high",
+        "effort": "medium",
         "delegate_engine": "gemini",
         "delegate_model": "gemini-4-neon-medium",
         "delegate_effort": "medium"
@@ -101,7 +101,7 @@
       "director": {
         "engine": "claude",
         "model": "claude-opus-5-5",
-        "effort": "high"
+        "effort": "medium"
       },
       "comp_generator": {
         "engine": "gemini",
@@ -109,8 +109,8 @@
         "effort_by_scope": {
           "refine": "medium",
           "surface": "medium",
-          "redesign": "high",
-          "creative": "high"
+          "redesign": "medium",
+          "creative": "medium"
         }
       },
       "builder": {
@@ -119,33 +119,33 @@
         "effort_by_scope": {
           "refine": "medium",
           "surface": "medium",
-          "redesign": "high",
-          "creative": "high"
+          "redesign": "medium",
+          "creative": "medium"
         }
       },
       "reviewer": {
         "refine": {
           "engine": "claude",
           "model": "sonnet",
-          "effort": "high",
+          "effort": "medium",
           "agent": "web-design-reviewer"
         },
         "surface": {
           "engine": "claude",
           "model": "sonnet",
-          "effort": "high",
+          "effort": "medium",
           "agent": "web-design-reviewer"
         },
         "redesign": {
           "engine": "claude",
           "model": "claude-opus-5-5",
-          "effort": "high",
+          "effort": "medium",
           "agent": "web-design-reviewer"
         },
         "creative": {
           "engine": "claude",
           "model": "claude-opus-5-5",
-          "effort": "high",
+          "effort": "medium",
           "agent": "creative-web-reviewer"
         }
       }
@@ -154,18 +154,18 @@
       "design-system": {
         "owner_engine": "claude",
         "owner_model": "claude-opus-5-5",
-        "owner_effort": "high",
+        "owner_effort": "medium",
         "executor_engine": "gemini",
         "executor_model": "gemini-4-neon-medium",
         "executor_effort": "medium",
         "reviewer_engine": "claude",
         "reviewer_model": "sonnet",
-        "reviewer_effort": "high"
+        "reviewer_effort": "medium"
       },
       "a11y-audit": {
         "owner_engine": "claude",
         "owner_model": "sonnet",
-        "owner_effort": "high",
+        "owner_effort": "medium",
         "executor_engine": "gemini",
         "executor_model": "gemini-4-neon-medium",
         "executor_effort": "medium"
@@ -173,12 +173,12 @@
       "visual-regression": {
         "owner_engine": "claude",
         "owner_model": "sonnet",
-        "owner_effort": "high"
+        "owner_effort": "medium"
       },
       "content-design": {
         "owner_engine": "claude",
         "owner_model": "sonnet",
-        "owner_effort": "high",
+        "owner_effort": "medium",
         "executor_engine": "gemini",
         "executor_model": "gemini-4-neon-medium",
         "executor_effort": "medium"
@@ -186,43 +186,43 @@
       "experience-perf": {
         "owner_engine": "gemini",
         "owner_model": "gemini-4-neon-medium",
-        "owner_effort": "high",
+        "owner_effort": "medium",
         "executor_engine": "gemini",
         "executor_model": "gemini-4-neon-medium",
-        "executor_effort": "high",
+        "executor_effort": "medium",
         "reviewer_engine": "claude",
         "reviewer_model": "sonnet",
-        "reviewer_effort": "high"
+        "reviewer_effort": "medium"
       },
       "art-direction": {
         "owner_engine": "claude",
         "owner_model": "claude-opus-5-5",
-        "owner_effort": "high",
+        "owner_effort": "medium",
         "reviewer_engine": "claude",
         "reviewer_model": "sonnet",
-        "reviewer_effort": "high"
+        "reviewer_effort": "medium"
       },
       "audio-design": {
         "owner_engine": "claude",
         "owner_model": "claude-opus-5-5",
-        "owner_effort": "high",
+        "owner_effort": "medium",
         "executor_engine": "gemini",
         "executor_model": "gemini-4-neon-medium",
-        "executor_effort": "high",
+        "executor_effort": "medium",
         "reviewer_engine": "claude",
         "reviewer_model": "sonnet",
-        "reviewer_effort": "high"
+        "reviewer_effort": "medium"
       },
       "level-design": {
         "owner_engine": "claude",
         "owner_model": "claude-opus-5-5",
-        "owner_effort": "high",
+        "owner_effort": "medium",
         "executor_engine": "gemini",
         "executor_model": "gemini-4-neon-medium",
-        "executor_effort": "high",
+        "executor_effort": "medium",
         "reviewer_engine": "claude",
         "reviewer_model": "claude-opus-5-5",
-        "reviewer_effort": "high"
+        "reviewer_effort": "medium"
       }
     }
   },
