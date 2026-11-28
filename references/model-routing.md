@@ -16,10 +16,10 @@ Recommended choices:
 
 `model_policy` is strictly enforced by all routers (`route_task.py`, `model_router.py`, `gemini_claude_router.py`, `review_router.py`, `web_design_router.py`, `game_asset_router.py`, and `product_quality_router.py`).
 
-### Effort ceiling and `inherit` ban
+### Effort ceiling and `inherit` / `invoke_subagent` ban
 
 - **Default effort ceiling**: All routers cap default effort at `medium` (`effort <= medium`). Escalating above `medium` (`high`, `xhigh`, `max`) is permitted only for extremely complex tasks with explicit user authorization.
-- **No `inherit`**: `model: inherit` in agent/skill frontmatter and `invoke_subagent(..., Model="inherit")` are strictly forbidden. Every worker, director, and reviewer dispatch must specify an explicit, policy-resolved model.
+- **No `inherit` and no `invoke_subagent`**: `model: inherit` in agent/skill frontmatter and any `invoke_subagent` call during Gearbox runs (regardless of `Model` argument) are strictly forbidden. All delegation—workers, directors, reviewers, and researchers/inspectors—must go through Gearbox routers and worker scripts (`gemini_worker.py`, `claude_review_worker.py`) with an explicit router-resolved model.
 
 `--models ask` forces the preflight for this run. `--models auto|claude-heavy|hybrid|gemini-heavy` overrides the stored policy for this run. `--no-gemini` removes Gemini from the candidate set.
 
@@ -251,7 +251,7 @@ Gemini is preferred for a bounded packet with explicit ownership and strong test
 
 ## Claude subagents
 
-Gearbox ships worker agents with explicit models and effort tiers (`worker-low`, `worker-medium`, `worker-high`, `worker-xhigh`). `model: inherit` and `invoke_subagent(..., Model="inherit")` are strictly forbidden—always dispatch with an explicit router-resolved model and keep default effort at or below `medium` unless the user explicitly authorizes escalation. If a requested model is unavailable, fall back to the closest allowed family within the active `model_policy` and record the fallback in run state.
+Gearbox ships worker agents with explicit models and effort tiers (`worker-low`, `worker-medium`, `worker-high`, `worker-xhigh`). `model: inherit` and any `invoke_subagent` call during Gearbox runs are strictly forbidden—all delegation (workers, directors, reviewers, researchers/inspectors) must go through Gearbox routers and worker scripts (`gemini_worker.py`, `claude_review_worker.py`) with an explicit router-resolved model and default effort at or below `medium` unless the user explicitly authorizes escalation. If a requested model is unavailable, fall back to the closest allowed family within the active `model_policy` and record the fallback in run state.
 
 Claude task reviewers have effort-specific profiles (`task-reviewer-low`, `task-reviewer`, `task-reviewer-high`, `task-reviewer-xhigh`) so Gemini-authored work can be reviewed at the matching risk tier. Ponytail simplification stays medium and final cross-review stays high unless risk justifies more.
 

@@ -51,14 +51,6 @@ def build(destination: Path):
         "through supported worker helpers. Block unported Codex-only workflows rather than silently substituting.\n",
         encoding="utf-8",
     )
-    (agents / "gearbox-inspector.md").write_text(
-        "---\nname: gearbox-inspector\ndescription: Read-only repository and change inspection for Gearbox.\n"
-        "model: flash\nmainAgent: false\nsubagent: true\ncommandExecutionPolicy: off\n"
-        "tools: [view_file, grep_search, find_by_name, send_message]\n---\n\n"
-        "Inspect source, dependency edges and evidence. Do not mutate files. "
-        "This is a Gemini inspection assistant, NOT an independent Claude review.\n",
-        encoding="utf-8",
-    )
     return destination
 
 
@@ -69,9 +61,12 @@ def self_test():
         assert (out / "skills" / "issue" / "SKILL.md").is_file()
         assert (out / "scripts" / "gemini_worker.py").is_file()
         assert (out / "scripts" / "codex_worker.py").exists() is False
-        assert len(list((out / "agents").glob("*.md"))) == 2
-        assert "claude-opus" not in "\n".join(p.read_text() for p in (out / "agents").glob("*.md"))
-        assert "model: inherit" not in "\n".join(p.read_text() for p in (out / "agents").glob("*.md"))
+        agent_files = list((out / "agents").glob("*.md"))
+        assert len(agent_files) == 1
+        agent_text = "\n".join(p.read_text(encoding="utf-8") for p in agent_files)
+        assert "claude-opus" not in agent_text
+        assert "model: inherit" not in agent_text
+        assert "subagent: true" not in agent_text
         assert json.loads((out / "hooks.json").read_text())["gearbox-control-plane"]["enabled"]
     print("PASS: clean Antigravity bundle self-test")
 

@@ -29,9 +29,14 @@ def validate(root):
                 errors.append("Missing flat hook list: " + event)
         if not isinstance(group.get("PreToolUse"), list):
             errors.append("Missing PreToolUse matcher list")
+        has_invoke_subagent = False
         for item in group.get("PreToolUse", []):
             if "matcher" not in item or not isinstance(item.get("hooks"), list):
                 errors.append("Missing matcher/hooks in PreToolUse")
+            elif isinstance(item.get("matcher"), str) and "invoke_subagent" in item["matcher"].split("|"):
+                has_invoke_subagent = True
+        if not has_invoke_subagent:
+            errors.append(f"PreToolUse matcher in {name} must cover invoke_subagent")
     for path in ("GEMINI.md", "rules/AGENTS.md", "scripts/gemini_worker.py",
                  "scripts/gemini_claude_router.py", "scripts/antigravity_guard.py"):
         if not (root / path).is_file():
@@ -39,8 +44,11 @@ def validate(root):
     agents_dir = root / "agents"
     if agents_dir.is_dir():
         for agent_file in sorted(agents_dir.glob("*.md")):
-            if "model: inherit" in agent_file.read_text(encoding="utf-8"):
+            text = agent_file.read_text(encoding="utf-8")
+            if "model: inherit" in text:
                 errors.append(f"Disallowed model: inherit in {agent_file.relative_to(root).as_posix()}")
+            if "subagent: true" in text:
+                errors.append(f"Disallowed subagent: true in {agent_file.relative_to(root).as_posix()}")
     return errors
 
 

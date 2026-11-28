@@ -20,7 +20,7 @@ Ce dépôt (`GalactL/Gearbox`) est un fork de `Bambijow/Gearbox` qui renforce le
 
 - **Application stricte de `model_policy`** : la politique configurée (`gemini-heavy`, `claude-heavy`, `hybrid`, `auto`, `custom`) est appliquée partout via `scripts/policy_resolver.py` — sur toutes les commandes, directeurs (y compris `web-design-director` et `creative-web-director`), builders et reviewers. Les modes `gemini-heavy` et `claude-heavy` s'exécutent à **100 % en mono-fournisseur** (sauf verrous de capacité outil stricts).
 - **Plafond d'effort par défaut à `medium`** : le niveau de réflexion/effort par défaut est plafonné à `medium` dans l'ensemble des routeurs ; toute escalade au-dessus de `medium` exige une autorisation explicite de l'utilisateur pour les tâches extrêmement complexes.
-- **Interdiction de `model: inherit`** : `model: inherit` et `invoke_subagent(..., Model="inherit")` sont bannis dans les agents et les builds Antigravity.
+- **Interdiction de `model: inherit` et de `invoke_subagent`** : `model: inherit` et tout appel à `invoke_subagent` (quel que soit l'argument `Model`) sont strictement interdits pendant les runs Gearbox et bloqués mécaniquement par le guard Antigravity. Toute délégation (workers, directeurs, reviewers, researchers/inspectors) passe exclusivement par les routeurs Gearbox et les scripts worker (`gemini_worker.py`, `claude_review_worker.py`) avec un modèle explicitement résolu.
 
 ## Installation depuis GitHub
 
