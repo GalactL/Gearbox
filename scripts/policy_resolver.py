@@ -24,6 +24,7 @@ DEFAULT_CLAUDE_MODELS = {
 }
 
 DEFAULT_GEMINI_DEEP_MODEL = "gemini-4-neon-high"
+DEFAULT_GEMINI_CARBON_SAFE_MODEL = "gemini-4-carbon-medium"
 
 
 def _default_config() -> dict[str, Any]:
@@ -162,15 +163,30 @@ def clamp_effort(effort: str | None, allow_high_effort: bool = False) -> str | N
     return effort
 
 
-def _map_gemini_model(role_tier: str, gemini_models: dict[str, str]) -> str:
+def _safe_frontier_model(model: str, allow_high_effort: bool = False) -> str:
+    """Downgrade a -high frontier model to -medium unless allow_high_effort is True."""
+    if not allow_high_effort and model.endswith("-high"):
+        if model == DEFAULT_GEMINI_MODELS["frontier"]:
+            return DEFAULT_GEMINI_CARBON_SAFE_MODEL
+        return f"{model[:-5]}-medium"
+    return model
+
+
+def _map_gemini_model(
+    role_tier: str,
+    gemini_models: dict[str, str],
+    allow_high_effort: bool = False,
+) -> str:
     if role_tier == "economy":
         return gemini_models["economy"]
     if role_tier == "standard":
         return gemini_models["standard"]
     if role_tier in {"director", "deep"}:
         return DEFAULT_GEMINI_DEEP_MODEL
+    if role_tier in {"frontier_safe", "carbon_medium"}:
+        return _safe_frontier_model(gemini_models["frontier"], allow_high_effort=False)
     if role_tier == "frontier":
-        return gemini_models["frontier"]
+        return _safe_frontier_model(gemini_models["frontier"], allow_high_effort=allow_high_effort)
     return gemini_models["standard"]
 
 
@@ -179,7 +195,7 @@ def _map_claude_model(role_tier: str, claude_models: dict[str, str]) -> str:
         return claude_models["fast"]
     if role_tier == "standard":
         return claude_models["standard"]
-    if role_tier in {"director", "deep", "frontier"}:
+    if role_tier in {"director", "deep", "frontier", "frontier_safe", "carbon_medium"}:
         return claude_models["deep"]
     return claude_models["standard"]
 
@@ -208,18 +224,27 @@ def resolve_role(
                 model = _map_claude_model(role_tier, cfg["claude_models"])
         else:
             engine = "gemini"
-            model = _map_gemini_model(role_tier, cfg["gemini_models"])
+            model = _map_gemini_model(role_tier, cfg["gemini_models"], allow_high_effort=allow_high_effort)
     elif active_policy == "claude-heavy":
         if capability_engine == "gemini":
             engine = "gemini"
             if default_engine != "gemini":
-                model = _map_gemini_model(role_tier, cfg["gemini_models"])
+                model = _map_gemini_model(role_tier, cfg["gemini_models"], allow_high_effort=allow_high_effort)
+            elif role_tier in {"frontier_safe", "carbon_medium"}:
+                model = _safe_frontier_model(model, allow_high_effort=False)
+            elif role_tier == "frontier":
+                model = _safe_frontier_model(model, allow_high_effort=allow_high_effort)
         else:
             engine = "claude"
             model = _map_claude_model(role_tier, cfg["claude_models"])
     elif active_policy in {"hybrid", "auto", "custom", None}:
         engine = default_engine
         model = default_model
+        if engine == "gemini":
+            if role_tier in {"frontier_safe", "carbon_medium"}:
+                model = _safe_frontier_model(model, allow_high_effort=False)
+            elif role_tier == "frontier":
+                model = _safe_frontier_model(model, allow_high_effort=allow_high_effort)
 
     effort = clamp_effort(default_effort, allow_high_effort)
     return engine, model, effort
@@ -251,7 +276,45 @@ def self_test() -> None:
     )
     assert resolve_role("frontier", "claude", "claude-opus-5-5", "high", policy="gemini-heavy", config=cfg) == (
         "gemini",
+        "gemini-4-carbon-medium",
+        "medium",
+    )
+    assert resolve_role(
+        "frontier", "claude", "claude-opus-5-5", "high", policy="gemini-heavy", allow_high_effort=True, config=cfg
+    ) == (
+        "gemini",
         "gemini-4-carbon-high",
+        "high",
+    )
+    assert resolve_role(
+        "frontier_safe", "claude", "claude-opus-5-5", "high", policy="gemini-heavy", allow_high_effort=True, config=cfg
+    ) == (
+        "gemini",
+        "gemini-4-carbon-medium",
+        "high",
+    )
+    assert resolve_role(
+        "frontier",
+        "claude",
+        "claude-opus-5-5",
+        "low",
+        policy="gemini-heavy",
+        config={"model_policy": "gemini-heavy", "gemini_models": {"frontier": "gemini-4-carbon-low"}},
+    ) == (
+        "gemini",
+        "gemini-4-carbon-low",
+        "low",
+    )
+    assert resolve_role(
+        "frontier",
+        "claude",
+        "claude-opus-5-5",
+        "medium",
+        policy="gemini-heavy",
+        config={"model_policy": "gemini-heavy", "gemini_models": {"frontier": "gemini-4-carbon-medium"}},
+    ) == (
+        "gemini",
+        "gemini-4-carbon-medium",
         "medium",
     )
     # Capability lock overrides mono-provider engine switch
@@ -283,9 +346,19 @@ def self_test() -> None:
     # Capability lock for 3D on Gemini
     assert resolve_role(
         "frontier", "gemini", "gemini-4-carbon-high", "medium", policy="claude-heavy", config=cfg, capability_engine="gemini"
-    ) == ("gemini", "gemini-4-carbon-high", "medium")
+    ) == ("gemini", "gemini-4-carbon-medium", "medium")
+    assert resolve_role(
+        "frontier",
+        "gemini",
+        "gemini-4-carbon-high",
+        "high",
+        policy="claude-heavy",
+        allow_high_effort=True,
+        config=cfg,
+        capability_engine="gemini",
+    ) == ("gemini", "gemini-4-carbon-high", "high")
 
-    # 3. hybrid preserves defaults (and still clamps effort)
+    # 3. hybrid preserves defaults (and still clamps effort and frontier -high)
     assert resolve_role("director", "claude", "claude-opus-5-5", "high", policy="hybrid", config=cfg) == (
         "claude",
         "claude-opus-5-5",
@@ -295,6 +368,18 @@ def self_test() -> None:
         "gemini",
         "gemini-4-neon-medium",
         "medium",
+    )
+    assert resolve_role("frontier", "gemini", "gemini-4-carbon-high", "high", policy="hybrid", config=cfg) == (
+        "gemini",
+        "gemini-4-carbon-medium",
+        "medium",
+    )
+    assert resolve_role(
+        "frontier", "gemini", "gemini-4-carbon-high", "high", policy="hybrid", allow_high_effort=True, config=cfg
+    ) == (
+        "gemini",
+        "gemini-4-carbon-high",
+        "high",
     )
 
     # 4. Missing and malformed .gearbox/config.md fall back to hybrid + medium effort

@@ -6,15 +6,30 @@ import argparse
 import json
 
 try:
-    from policy_resolver import VALID_POLICIES, clamp_effort, load_config_policy, resolve_role
+    from policy_resolver import (
+        DEFAULT_GEMINI_CARBON_SAFE_MODEL,
+        VALID_POLICIES,
+        _safe_frontier_model,
+        clamp_effort,
+        load_config_policy,
+        resolve_role,
+    )
 except ImportError:
-    from scripts.policy_resolver import VALID_POLICIES, clamp_effort, load_config_policy, resolve_role
+    from scripts.policy_resolver import (
+        DEFAULT_GEMINI_CARBON_SAFE_MODEL,
+        VALID_POLICIES,
+        _safe_frontier_model,
+        clamp_effort,
+        load_config_policy,
+        resolve_role,
+    )
 
 MODELS = {
     "economy": "gemini-4-hydrogen-low",
     "standard": "gemini-4-neon-medium",
     "deep": "gemini-4-neon-high",
     "frontier": "gemini-4-carbon-high",
+    "frontier_safe": DEFAULT_GEMINI_CARBON_SAFE_MODEL,
 }
 CRITICAL = {"security", "auth", "concurrency", "persistence", "migration"}
 CREATIVE = {"art-direction", "creative-direction"}
@@ -51,23 +66,26 @@ def route(
         role_tier, default_effort, review_tier = "director", "high", "deep"
     elif kind in ARCHITECTURE:
         # Ordinary, reversible design stays on Neon. Critical/high-complexity
-        # design uses Carbon with an independent Opus adversarial review.
+        # design uses Carbon (medium by default, high only with allow_high_effort=True)
+        # with an independent Opus adversarial review.
         provider = "gemini"
         is_critical_arch = risk == "critical" or complexity == "high"
-        model = models["frontier"] if is_critical_arch else models["standard"]
+        model = _safe_frontier_model(models["frontier"], allow_high_effort) if is_critical_arch else models["standard"]
         reviewer = "claude"
         role_tier = "frontier" if is_critical_arch else "standard"
         default_effort = "high" if is_critical_arch else "medium"
         review_tier = "deep" if is_critical_arch else "standard"
     elif kind in THREE_D:
-        provider, model, reviewer = "gemini", models["frontier"], "gemini"
+        provider, model, reviewer = "gemini", _safe_frontier_model(models["frontier"], allow_high_effort), "gemini"
         role_tier, default_effort, review_tier = "frontier", "high", "frontier"
     elif kind in {"docs", "changelog", "metadata", "formatting", "simple-test"} and risk == "low":
         provider, model, reviewer = "gemini", models["economy"], None
         role_tier, default_effort, review_tier = "economy", "low", None
     elif risk == "critical" or complexity == "high" or kind in CRITICAL:
-        provider, model, reviewer = "gemini", models["deep"], "claude"
-        role_tier, default_effort, review_tier = "deep", "high", "standard"
+        provider = "gemini"
+        model = _safe_frontier_model(models["frontier"], allow_high_effort)
+        reviewer = "claude"
+        role_tier, default_effort, review_tier = "frontier", "high", "standard"
     else:
         provider, model, reviewer = "gemini", models["standard"], "claude"
         role_tier, default_effort, review_tier = "standard", "medium", "standard"
@@ -150,25 +168,47 @@ def route(
 
 
 def self_test():
-    # Hybrid assertions (existing behavior)
+    # Hybrid assertions (existing behavior + Carbon medium/low safe routing)
     assert route("feature", policy="hybrid")["model"] == MODELS["standard"]
     assert route("docs", risk="low", policy="hybrid")["model"] == MODELS["economy"]
     assert route("architecture", policy="hybrid")["provider"] == "gemini"
     assert route("architecture", policy="hybrid")["model"] == MODELS["standard"]
     critical = route("architecture", risk="critical", policy="hybrid")
-    assert critical["provider"] == "gemini" and critical["model"] == MODELS["frontier"]
+    assert critical["provider"] == "gemini" and critical["model"] == MODELS["frontier_safe"]
     assert critical["review_provider"] == "claude" and critical["review_model"] == "claude-opus-5-5"
     assert critical["independent_review"] is True
     assert critical["effort"] == "medium"
-    assert route("architecture", risk="critical", policy="hybrid", allow_high_effort=True)["effort"] == "high"
-    assert route("domain-modeling", complexity="high", policy="hybrid")["model"] == MODELS["frontier"]
+    critical_high = route("architecture", risk="critical", policy="hybrid", allow_high_effort=True)
+    assert critical_high["model"] == MODELS["frontier"] and critical_high["effort"] == "high"
+    assert route("domain-modeling", complexity="high", policy="hybrid")["model"] == MODELS["frontier_safe"]
+    assert route("domain-modeling", complexity="high", policy="hybrid", allow_high_effort=True)["model"] == MODELS["frontier"]
     assert route("architecture", complexity="high", claude=False, policy="hybrid")["status"] == "BLOCKED"
     assert route("art-direction", policy="hybrid")["provider"] == "claude"
     assert route("architecture", models={"frontier": "my-carbon-id"}, risk="critical", policy="hybrid")["model"] == "my-carbon-id"
     assert route("feature", claude=False, policy="hybrid")["status"] == "BLOCKED"
     assert route("model-3d", policy="hybrid")["status"] == "BLOCKED"
-    assert route("model-3d", capabilities=["blender"], policy="hybrid")["model"] == MODELS["frontier"]
+    assert route("model-3d", capabilities=["blender"], policy="hybrid")["model"] == MODELS["frontier_safe"]
+    assert route("model-3d", capabilities=["blender"], policy="hybrid", allow_high_effort=True)["model"] == MODELS["frontier"]
     assert route("model-3d", capabilities=["godot"], policy="hybrid")["review_provider"] == "gemini"
+
+    # Security / critical / high-complexity Carbon safe routing assertions
+    sec_hybrid = route("security", policy="hybrid")
+    assert sec_hybrid["provider"] == "gemini" and sec_hybrid["model"] == "gemini-4-carbon-medium"
+    assert sec_hybrid["effort"] == "medium" and sec_hybrid["status"] == "READY"
+    sec_hybrid_high = route("security", policy="hybrid", allow_high_effort=True)
+    assert sec_hybrid_high["provider"] == "gemini" and sec_hybrid_high["model"] == "gemini-4-carbon-high"
+    assert sec_hybrid_high["effort"] == "high"
+    sec_low_override = route("security", models={"frontier": "gemini-4-carbon-low"}, policy="hybrid")
+    assert sec_low_override["model"] == "gemini-4-carbon-low" and sec_low_override["effort"] == "medium"
+
+    crit_feat = route("feature", risk="critical", policy="hybrid")
+    assert crit_feat["provider"] == "gemini" and crit_feat["model"] == "gemini-4-carbon-medium"
+    assert crit_feat["effort"] == "medium"
+    complex_feat = route("feature", complexity="high", policy="hybrid")
+    assert complex_feat["provider"] == "gemini" and complex_feat["model"] == "gemini-4-carbon-medium"
+    assert complex_feat["effort"] == "medium"
+    complex_feat_high = route("feature", complexity="high", policy="hybrid", allow_high_effort=True)
+    assert complex_feat_high["model"] == "gemini-4-carbon-high" and complex_feat_high["effort"] == "high"
 
     # gemini-heavy assertions (all kinds routed to Gemini; claude=False does NOT block)
     gh_art = route("art-direction", claude=False, policy="gemini-heavy")
@@ -182,17 +222,27 @@ def self_test():
     assert gh_feat["status"] == "READY"
 
     gh_arch = route("architecture", risk="critical", claude=False, policy="gemini-heavy")
-    assert gh_arch["provider"] == "gemini" and gh_arch["model"] == MODELS["frontier"]
+    assert gh_arch["provider"] == "gemini" and gh_arch["model"] == MODELS["frontier_safe"]
     assert gh_arch["review_provider"] == "gemini" and gh_arch["review_model"] == MODELS["deep"]
-    assert gh_arch["status"] == "READY"
+    assert gh_arch["effort"] == "medium" and gh_arch["status"] == "READY"
+    gh_arch_high = route("architecture", risk="critical", claude=False, policy="gemini-heavy", allow_high_effort=True)
+    assert gh_arch_high["model"] == MODELS["frontier"] and gh_arch_high["effort"] == "high"
+
+    gh_sec = route("security", claude=False, policy="gemini-heavy")
+    assert gh_sec["provider"] == "gemini" and gh_sec["model"] == "gemini-4-carbon-medium"
+    assert gh_sec["effort"] == "medium" and gh_sec["status"] == "READY"
+    gh_sec_high = route("security", claude=False, policy="gemini-heavy", allow_high_effort=True)
+    assert gh_sec_high["model"] == "gemini-4-carbon-high" and gh_sec_high["effort"] == "high"
 
     gh_docs = route("docs", risk="low", claude=False, policy="gemini-heavy")
     assert gh_docs["provider"] == "gemini" and gh_docs["model"] == MODELS["economy"]
     assert gh_docs["review_provider"] is None and gh_docs["status"] == "READY"
 
     gh_3d = route("model-3d", claude=False, capabilities=["blender"], policy="gemini-heavy")
-    assert gh_3d["provider"] == "gemini" and gh_3d["model"] == MODELS["frontier"]
+    assert gh_3d["provider"] == "gemini" and gh_3d["model"] == MODELS["frontier_safe"]
     assert gh_3d["review_provider"] == "gemini" and gh_3d["status"] == "READY"
+    gh_3d_high = route("model-3d", claude=False, capabilities=["blender"], policy="gemini-heavy", allow_high_effort=True)
+    assert gh_3d_high["model"] == MODELS["frontier"] and gh_3d_high["effort"] == "high"
 
     # claude-heavy assertions (non-3D routed to Claude; gemini=False does NOT block)
     ch_feat = route("feature", gemini=False, policy="claude-heavy")
