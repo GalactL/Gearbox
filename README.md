@@ -14,20 +14,28 @@ La découverte incomplète de dépendances désactive la réutilisation par scop
 
 Pour récupérer un comportement backend disparu depuis des traces HTTP, `/gearbox:reverse --mode api` analyse les HAR hors ligne, prépare un contrat et un brouillon OpenAPI **non vérifié**. Les probes actifs exigent une autorisation et un environnement d’essai séparés. Voir [le protocole reverse API](references/reverse-api.md) et [les décisions fondées sur les preuves](references/reasoning-quality.md).
 
+## Politique de routage du fork (`GalactL/Gearbox`)
+
+Ce dépôt (`GalactL/Gearbox`) est un fork de `Bambijow/Gearbox` qui renforce le routage des modèles :
+
+- **Application stricte de `model_policy`** : la politique configurée (`gemini-heavy`, `claude-heavy`, `hybrid`, `auto`, `custom`) est appliquée partout via `scripts/policy_resolver.py` — sur toutes les commandes, directeurs (y compris `web-design-director` et `creative-web-director`), builders et reviewers. Les modes `gemini-heavy` et `claude-heavy` s'exécutent à **100 % en mono-fournisseur** (sauf verrous de capacité outil stricts).
+- **Plafond d'effort par défaut à `medium`** : le niveau de réflexion/effort par défaut est plafonné à `medium` dans l'ensemble des routeurs ; toute escalade au-dessus de `medium` exige une autorisation explicite de l'utilisateur pour les tâches extrêmement complexes.
+- **Interdiction de `model: inherit`** : `model: inherit` et `invoke_subagent(..., Model="inherit")` sont bannis dans les agents et les builds Antigravity.
+
 ## Installation depuis GitHub
 
-Le dépôt contient les plugins Claude Code et Antigravity. Construire le bundle Antigravity avec `python3 scripts/build_antigravity.py` avant l'installation via `agy plugin install dist/gearbox-antigravity`.
+Ce dépôt (`GalactL/Gearbox`, fork de `Bambijow/Gearbox`) contient les plugins Claude Code et Antigravity. Construire le bundle Antigravity avec `python3 scripts/build_antigravity.py` avant l'installation via `agy plugin install dist/gearbox-antigravity`.
 
 Sur Claude Code v2.1.275 ou plus récent, le plus simple est une seule commande :
 
 ```text
-/plugin install gearbox --marketplace Bambijow/Gearbox
+/plugin install gearbox --marketplace GalactL/Gearbox
 ```
 
 Sinon, ajoute d'abord le marketplace :
 
 ```text
-/plugin marketplace add Bambijow/Gearbox
+/plugin marketplace add GalactL/Gearbox
 ```
 
 puis installe Gearbox :
