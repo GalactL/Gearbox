@@ -53,7 +53,7 @@ def build(destination: Path):
     )
     (agents / "gearbox-inspector.md").write_text(
         "---\nname: gearbox-inspector\ndescription: Read-only repository and change inspection for Gearbox.\n"
-        "model: gemini-4-neon-medium\nmainAgent: false\nsubagent: true\ncommandExecutionPolicy: off\n"
+        "model: flash\nmainAgent: false\nsubagent: true\ncommandExecutionPolicy: off\n"
         "tools: [view_file, grep_search, find_by_name, send_message]\n---\n\n"
         "Inspect source, dependency edges and evidence. Do not mutate files. "
         "This is a Gemini inspection assistant, NOT an independent Claude review.\n",
