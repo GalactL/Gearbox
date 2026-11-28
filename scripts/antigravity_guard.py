@@ -3,12 +3,14 @@
 from __future__ import annotations
 import argparse
 import hashlib
+import io
 import json
 import re
 import shlex
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 FRONT = {"issue", "loop", "flow", "resume", "continue-pr", "autopilot", "reverse"}
 MUTATIONS = {"write_to_file", "replace_file_content", "multi_replace_file_content"}
@@ -59,10 +61,12 @@ def shell_allowed(command):
 def evaluate(event, active):
     if not active:
         return {"decision": "allow", "reason": "No active Gearbox guarded run"}
-    call = event.get("toolCall") or {}
-    if not isinstance(call, dict):
+    if not isinstance(event, dict):
+        return {"decision": "deny", "reason": "Malformed hook input"}
+    call = event.get("toolCall")
+    if not isinstance(call, dict) or not isinstance(call.get("name"), str):
         return {"decision": "deny", "reason": "Malformed toolCall"}
-    name = call.get("name")
+    name = call["name"]
     args = call.get("args", {})
     if name in MUTATIONS:
         return {"decision": "deny", "reason": "Delegate product edits to a worker"}
@@ -74,9 +78,9 @@ def evaluate(event, active):
         model = args.get("Model")
         type_name = args.get("TypeName")
         workspace = args.get("Workspace")
-        if not isinstance(model, str) or not model.strip() or model.strip() == "inherit":
+        if not isinstance(model, str) or not model.strip() or model.strip().lower() == "inherit":
             return {"decision": "deny", "reason": "invoke_subagent requires an explicit non-inherit Model"}
-        if type_name not in READONLY_SUBAGENTS:
+        if not isinstance(type_name, str) or type_name not in READONLY_SUBAGENTS:
             return {
                 "decision": "deny",
                 "reason": "invoke_subagent is restricted to read-only agents (research, gearbox-inspector); use gemini_worker.py or claude_review_worker.py",
@@ -119,24 +123,36 @@ def self_test():
     assert evaluate(event, True)["decision"] == "deny"
     event["toolCall"] = {"name": "invoke_subagent", "args": "invalid"}
     assert evaluate(event, True)["decision"] == "deny"
-    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": "inherit"}}
-    res = evaluate(event, True)
-    assert res["decision"] == "deny" and res["reason"] == "invoke_subagent requires an explicit non-inherit Model"
+    for bad_model in ("inherit", "INHERIT", "Inherit", "", "   "):
+        event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": bad_model}}
+        res = evaluate(event, True)
+        assert res["decision"] == "deny" and res["reason"] == "invoke_subagent requires an explicit non-inherit Model"
     event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research"}}
     res = evaluate(event, True)
     assert res["decision"] == "deny" and res["reason"] == "invoke_subagent requires an explicit non-inherit Model"
-    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "self", "Model": "flash"}}
-    res = evaluate(event, True)
-    assert res["decision"] == "deny" and "read-only agents" in res["reason"]
-    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": "flash", "Workspace": "branch"}}
-    res = evaluate(event, True)
-    assert res["decision"] == "deny" and "Workspace='inherit'" in res["reason"]
+    for bad_type in ("self", ["research"], {"name": "research"}):
+        event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": bad_type, "Model": "flash"}}
+        res = evaluate(event, True)
+        assert res["decision"] == "deny" and "read-only agents" in res["reason"]
+    for ro_type, bad_ws in (("research", "branch"), ("research", "share"), ("gearbox-inspector", "branch")):
+        event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": ro_type, "Model": "flash", "Workspace": bad_ws}}
+        res = evaluate(event, True)
+        assert res["decision"] == "deny" and "Workspace='inherit'" in res["reason"]
+    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "self", "Model": "inherit", "Workspace": "branch"}}
+    assert evaluate(event, False)["decision"] == "allow"
     event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": "flash"}}
     assert evaluate(event, True)["decision"] == "allow"
     event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": "flash", "Workspace": "inherit"}}
     assert evaluate(event, True)["decision"] == "allow"
     event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "gearbox-inspector", "Model": "flash_lite"}}
     assert evaluate(event, True)["decision"] == "allow"
+    for raw_in in ("{invalid", '["not-a-dict"]'):
+        with patch.object(sys, "argv", ["antigravity_guard.py", "check"]), patch.object(sys, "stdin", io.StringIO(raw_in)), patch.object(sys, "stdout", new_callable=io.StringIO) as out:
+            main()
+            assert json.loads(out.getvalue())["decision"] == "deny"
+    with patch.object(sys, "argv", ["antigravity_guard.py", "check"]), patch.object(sys, "stdin", io.StringIO("{}")), patch.object(sys.modules[__name__], "run", side_effect=TypeError("boom")), patch.object(sys, "stdout", new_callable=io.StringIO) as out:
+        main()
+        assert json.loads(out.getvalue())["decision"] == "deny"
     print("PASS: antigravity guard self-test")
 
 
@@ -149,8 +165,10 @@ def main():
         return
     try:
         event = json.load(sys.stdin)
-        output = run(mode, event if isinstance(event, dict) else {})
-    except (ValueError, OSError, json.JSONDecodeError):
+        if not isinstance(event, dict):
+            raise ValueError("Hook event must be a JSON object")
+        output = run(mode, event)
+    except Exception:
         output = {"decision": "deny", "reason": "Malformed hook input"} if mode == "check" else {}
     print(json.dumps(output))
 
