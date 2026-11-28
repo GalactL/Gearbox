@@ -1,7 +1,7 @@
 ---
 name: design-proposer
 description: "Use this read-only architecture agent for a hard-to-reverse shared interface/seam decision when Gearbox's design-it-twice gate fires. <example>Context: A shared persistence interface will affect multiple contexts and reasonable designs differ. user: Explore alternatives before planning. assistant: Launch parallel design-proposer agents with different design constraints. <commentary>Each proposer returns one materially different interface; none edits product code.</commentary></example>"
-model: inherit
+model: claude-opus-5-5
 effort: medium
 color: cyan
 tools: ["Read", "Grep", "Glob", "Bash"]

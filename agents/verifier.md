@@ -1,7 +1,7 @@
 ---
 name: verifier
 description: "Use this non-authoring verification agent after integration/simplification or for a bounded verification gate. <example>Context: Integrated changes need repository-native tests, lint, typecheck and build evidence. user: Verify this head. assistant: Launch verifier with the commands and acceptance/evidence map. <commentary>Verification is delegated so the orchestrator stays a control plane.</commentary></example>"
-model: inherit
+model: sonnet
 effort: low
 color: green
 tools: ["Read", "Grep", "Glob", "Bash"]

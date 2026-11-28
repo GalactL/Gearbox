@@ -1,7 +1,7 @@
 ---
 name: experience-prober
 description: "Use this specialist to collect one shared runtime evidence bundle for multiple UI/UX quality gates. <example>Context: A web-design run requires interaction, accessibility, visual-regression and performance evidence for the same checkout journey. user: Collect runtime evidence. assistant: Launch experience-prober once with the compiled quality plan and target scenario. <commentary>The prober observes the journey once and writes screenshots, interaction, a11y, console/network, performance and playback artifacts for independent reviewers to reuse.</commentary></example>"
-model: inherit
+model: sonnet
 effort: medium
 color: cyan
 ---

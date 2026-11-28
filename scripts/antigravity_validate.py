@@ -36,6 +36,11 @@ def validate(root):
                  "scripts/gemini_claude_router.py", "scripts/antigravity_guard.py"):
         if not (root / path).is_file():
             errors.append("Missing native component: " + path)
+    agents_dir = root / "agents"
+    if agents_dir.is_dir():
+        for agent_file in sorted(agents_dir.glob("*.md")):
+            if "model: inherit" in agent_file.read_text(encoding="utf-8"):
+                errors.append(f"Disallowed model: inherit in {agent_file.relative_to(root).as_posix()}")
     return errors
 
 

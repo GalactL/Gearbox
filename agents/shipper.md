@@ -1,7 +1,7 @@
 ---
 name: shipper
 description: "Use this publication-only agent after Gearbox reaches PASS and shipping is authorized. <example>Context: Evidence is green and --ship was requested. user: Publish the change. assistant: Launch shipper with intended paths, issue context, evidence ledger and PR report. <commentary>The parent orchestrator never performs commit/push/PR mutation itself.</commentary></example>"
-model: inherit
+model: sonnet
 effort: low
 color: blue
 tools: ["Read", "Grep", "Glob", "Bash"]

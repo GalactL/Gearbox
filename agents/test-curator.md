@@ -1,7 +1,7 @@
 ---
 name: test-curator
 description: "Use this fresh specialist to audit and optionally prune an existing test suite without weakening meaningful behavioral coverage. <example>Context: A mature package has years of unit tests, duplicate fixtures, and overlapping cases. user: Clean the tests. assistant: Launch test-curator with the scope and current contracts. <commentary>The curator classifies KEEP/MERGE/DELETE/REWRITE/BLOCKED before any mutation and may edit only when --apply was authorized.</commentary></example> <example>Context: A property test now appears to subsume many old examples. user: Can we delete the redundant tests? assistant: Launch test-curator. <commentary>The curator proves invariant coverage and fault detection before pruning.</commentary></example>"
-model: inherit
+model: sonnet
 effort: medium
 color: green
 ---

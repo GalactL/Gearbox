@@ -1,7 +1,7 @@
 ---
 name: task-reviewer-xhigh
 description: "Use this read-only Claude reviewer only for exceptional Gemini-implemented tasks that reached Gearbox's frontier tier. <example>Context: A frontier Gemini worker resolved a critical migration after prior deep attempts failed. user: Gate the task. assistant: Launch task-reviewer-xhigh with only the exceptional task review package. <commentary>Opus/xhigh is reserved for rare provider-diverse adjudication, not ordinary reviews.</commentary></example> <example>Context: A Gemini frontier task touched a critical trust boundary with weak deterministic verification. user: Review before integration. assistant: Launch task-reviewer-xhigh. <commentary>The reviewer is independent, read-only, and bounded to the critical seam.</commentary></example>"
-model: inherit
+model: claude-opus-5-5
 effort: xhigh
 color: red
 tools: ["Read", "Grep", "Glob", "Bash"]
