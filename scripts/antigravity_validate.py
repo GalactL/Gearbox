@@ -36,6 +36,13 @@ def validate(root):
                  "scripts/gemini_claude_router.py", "scripts/antigravity_guard.py"):
         if not (root / path).is_file():
             errors.append("Missing native component: " + path)
+    worker_path = root / "scripts" / "gemini_worker.py"
+    if worker_path.is_file():
+        worker_text = worker_path.read_text(encoding="utf-8")
+        if '"director"' not in worker_text:
+            errors.append("scripts/gemini_worker.py must support director kind")
+        if "def verify_meta_model(" not in worker_text:
+            errors.append("scripts/gemini_worker.py must define verify_meta_model")
     agents_dir = root / "agents"
     if agents_dir.is_dir():
         for agent_file in sorted(agents_dir.glob("*.md")):
@@ -52,9 +59,10 @@ def main():
         assert validate(ROOT) == [], validate(ROOT)
         print("PASS: Antigravity static manifest validation")
         return
-    for issue in validate(ROOT):
+    issues = validate(ROOT)
+    for issue in issues:
         print("ERROR: " + issue)
-    if validate(ROOT):
+    if issues:
         raise SystemExit(1)
 
 
