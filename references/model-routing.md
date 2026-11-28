@@ -175,6 +175,8 @@ Carbon is allowed only when one of these is true:
 
 Ordinary high-risk work stays on Neon/high first. A failed environment/tool invocation is not a reasoning failure and does not justify Carbon.
 
+**Carbon `medium`/`low` maximum rule**: Ultra-complex (`complexity=high`), `risk=critical`, and security/`CRITICAL` tasks are authorized to route to `gemini-4-carbon-medium` / `gemini-4-carbon-low` (capped at `medium` effort by default). Routing to `gemini-4-carbon-high` or `high` effort requires explicit user authorization (`allow_high_effort=True`).
+
 ## Hybrid cross-provider review routing
 
 When `model_policy: hybrid`, every executable implementation task gets a fresh **opposite-provider task review before integration**. Provider diversity is the invariant:
@@ -266,6 +268,8 @@ Before any long-lived/background worker dispatch, compute a stable fingerprint f
 Pass the concrete router-selected model and effort to `scripts/gemini_worker.py`. The wrapper maps effort to Gemini `model_reasoning_effort`, performs live capability preflight, optionally prunes unrelated MCPs, and writes metadata with route settings plus base/prompt/schema hashes, Gemini version, active capabilities, dispatch/invocation/environment fingerprints, and memory policy. It keeps the normal Gemini user/project configuration loaded by default so configured MCP servers and other capabilities remain available, while forcing Gemini memory off for the worker with `features.memories=false`, `memories.use_memories=false`, `memories.generate_memories=false`, and `memories.dedicated_tools=false`. Together with `--ephemeral`, this makes each Gemini worker cognitively stateless without amputating its configured tool layer. `--ignore-user-config` remains an explicit hard-isolation escape hatch, not the default. Some managed Gemini configurations can override one-off config values; therefore requested effort is evidence of intent, not proof of effective runtime effort unless Gemini exposes/records it.
 
 If a configured Gemini slot is unavailable, do not silently invoke Gemini with its default model when `allow_gemini_default_model: false`. In `hybrid`, fall back to the corresponding Claude route and record the fallback. In `gemini-heavy`, block and request a valid model mapping.
+
+In Antigravity, `invoke_subagent` is mechanically restricted by `scripts/antigravity_guard.py` (and `hooks.json` `PreToolUse`) to read-only exploration (`research`, `gearbox-inspector`) with an explicit non-`inherit` `Model` and `Workspace="inherit"`. All implementation workers, reviewers, and directors (`--kind director`) must dispatch via `scripts/gemini_worker.py` (using `agy --model <exact-id>`) or `scripts/claude_review_worker.py`, with `agy models` preflight (no silent fallback) and `*.meta.json` model provenance verified via `--verify-meta`.
 
 ## Telemetry economic tie-breaker
 

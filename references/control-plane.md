@@ -49,6 +49,8 @@ Gearbox ships a plugin `PreToolUse` guard. While an orchestrated command is acti
 - main-thread `Write`, `Edit` and `NotebookEdit` are denied outside transient run artifacts plus configured specs/plans;
 - main-thread Bash is restricted to read-only discovery and approved Gearbox orchestration scripts;
 - subagents are identifiable through hook `agent_id` / `agent_type` and are not subject to the main-thread product-write ban;
+- in Antigravity, `invoke_subagent` is mechanically restricted by `scripts/antigravity_guard.py` (and `hooks.json` `PreToolUse`) to read-only exploration (`research`, `gearbox-inspector`) with an explicit non-`inherit` `Model` and `Workspace="inherit"`;
+- all implementation workers, reviewers, and directors must dispatch via `scripts/gemini_worker.py` (using `agy --model <exact-id>`) or `scripts/claude_review_worker.py`, with `*.meta.json` model provenance verified via `--verify-meta`;
 - the guard is deactivated when the command turn ends and reactivated by `/resume` on a later turn.
 
 The hook is the enforcement boundary. Prompt instructions are defense in depth, not the only control.
