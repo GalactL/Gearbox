@@ -103,8 +103,23 @@ def available_models(agy_bin: str = "agy") -> set[str]:
 
 
 def validate_model(model: str, models: set[str]) -> None:
-    if models and model not in models:
+    if not models:
+        fail("Could not determine available models from agy models")
+    if model not in models:
         fail(f"Model {model!r} not found in agy models")
+
+
+def check_ownership_requirement(kind: str, owned_paths: list[str]) -> None:
+    if kind == "implementation" and not owned_paths:
+        fail("Explicit owned paths required")
+
+
+def check_post_run_paths(kind: str, paths: list[str], owned_paths: list[str]) -> None:
+    if kind in READ_ONLY_KINDS and paths:
+        fail(f"{kind.capitalize()} attempted to mutate the worktree")
+    violating = outside_ownership(paths, owned_paths) if kind == "implementation" else []
+    if violating:
+        fail("Ownership violations: " + ", ".join(violating))
 
 
 def verify_meta_model(meta_path: Path, expected_model: str) -> None:
@@ -149,13 +164,40 @@ def self_test():
     parsed = parse_models_output(sample_models)
     assert parsed == {"gemini-4-neon-medium", "gemini-4-carbon-high", "claude-opus-5-5-medium"}, parsed
     validate_model("gemini-4-neon-medium", parsed)
-    validate_model("any-model", set())
+    for bad_model, model_set, label in [
+        ("any-model", set(), "empty available models"),
+        ("nonexistent-model", parsed, "unknown model"),
+    ]:
+        try:
+            validate_model(bad_model, model_set)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"Accepted {label}")
+
+    check_ownership_requirement("director", [])
+    check_ownership_requirement("review", [])
+    check_ownership_requirement("implementation", ["src"])
     try:
-        validate_model("nonexistent-model", parsed)
+        check_ownership_requirement("implementation", [])
     except SystemExit:
         pass
     else:
-        raise AssertionError("Accepted unknown model")
+        raise AssertionError("Accepted implementation without owned paths")
+
+    check_post_run_paths("director", [], [])
+    check_post_run_paths("implementation", ["src/a.py"], ["src"])
+    for kind, paths, owned, label in [
+        ("director", ["src/a.py"], [], "director worktree mutation"),
+        ("review", ["src/a.py"], [], "review worktree mutation"),
+        ("implementation", ["docs/readme.md"], ["src"], "ownership violation"),
+    ]:
+        try:
+            check_post_run_paths(kind, paths, owned)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"Accepted {label}")
 
     with tempfile.TemporaryDirectory() as tmp:
         meta = Path(tmp) / "worker.meta.json"
@@ -164,6 +206,7 @@ def self_test():
         for bad_target, expected in [
             (Path(tmp) / "missing.meta.json", "gemini-4-neon-medium"),
             (meta, "gemini-4-carbon-high"),
+            (meta, ""),
         ]:
             try:
                 verify_meta_model(bad_target, expected)
@@ -178,6 +221,13 @@ def self_test():
             pass
         else:
             raise AssertionError("Accepted empty model in meta.json")
+        meta.write_text("{not-json", encoding="utf-8")
+        try:
+            verify_meta_model(meta, "gemini-4-neon-medium")
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("Accepted invalid JSON in meta.json")
 
     print("PASS: gemini-worker self-test")
 
@@ -213,8 +263,7 @@ def main():
         fail("Missing worktree/prompt")
     if not shutil.which(args.agy_bin):
         fail("Antigravity CLI missing or not authenticated")
-    if args.kind == "implementation" and not args.owned_path:
-        fail("Explicit owned paths required")
+    check_ownership_requirement(args.kind, args.owned_path)
     if args.required_capability:
         fail("MCP capability preflight not yet implemented for Antigravity workers")
     if not args.skip_model_check:
@@ -232,11 +281,7 @@ def main():
         fail("Antigravity exited " + str(proc.returncode) + ": " + proc.stderr[-800:])
     envelope, payload = parse_response(proc.stdout, args.kind)
     paths = changed_paths(repo, base)
-    if args.kind in READ_ONLY_KINDS and paths:
-        fail(f"{args.kind.capitalize()} attempted to mutate the worktree")
-    violating = outside_ownership(paths, args.owned_path) if args.kind == "implementation" else []
-    if violating:
-        fail("Ownership violations: " + ", ".join(violating))
+    check_post_run_paths(args.kind, paths, args.owned_path)
     args.result.parent.mkdir(parents=True, exist_ok=True)
     args.result.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     metadata = args.meta or args.result.with_suffix(".meta.json")
