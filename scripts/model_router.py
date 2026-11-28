@@ -5,6 +5,11 @@ import argparse
 import json
 from dataclasses import asdict, dataclass
 
+try:
+    from policy_resolver import VALID_POLICIES, clamp_effort, load_config_policy, resolve_role
+except ImportError:
+    from scripts.policy_resolver import VALID_POLICIES, clamp_effort, load_config_policy, resolve_role
+
 CHEAP_KINDS = {
     "docs", "changelog", "formatting", "metadata", "fixtures",
     "generated-mappings", "generated", "rename", "wiring", "simple-test",
@@ -36,6 +41,37 @@ class Route:
     rationale: str
 
 
+def _apply_policy(r: Route, args: argparse.Namespace) -> Route:
+    cfg = load_config_policy()
+    active_policy = getattr(args, "policy", None) or cfg["model_policy"]
+    allow_high = bool(getattr(args, "allow_high_effort", False))
+
+    if active_policy == "claude-heavy":
+        role_tier_map = {
+            "bounded": "economy",
+            "normal": "standard",
+            "deep": "deep",
+            "exceptional": "frontier",
+        }
+        role_tier = role_tier_map.get(r.tier, "standard")
+        _, model, effort = resolve_role(
+            role_tier=role_tier,
+            default_engine="gemini",
+            default_model=r.model,
+            default_effort=r.effort,
+            policy="claude-heavy",
+            allow_high_effort=allow_high,
+            config=cfg,
+        )
+        r.model = model
+        r.effort = effort or r.effort
+    else:
+        clamped = clamp_effort(r.effort, allow_high)
+        r.effort = clamped or r.effort
+
+    return r
+
+
 def route(args: argparse.Namespace) -> Route:
     kind = args.task_kind
     score = BASE.get(kind, 2)
@@ -51,14 +87,17 @@ def route(args: argparse.Namespace) -> Route:
     # into an architecture task plus a separate cheap documentation task.
     if kind in CHEAP_KINDS:
         effort = "medium" if args.risk in {"high", "critical"} else "low"
-        return Route(
-            tier="bounded",
-            model_class="economy",
-            model=args.hydrogen_model,
-            effort=effort,
-            score=score,
-            frontier=False,
-            rationale=f"{kind} is hard-capped to Hydrogen-class work; expensive reasoning is not justified for the deliverable",
+        return _apply_policy(
+            Route(
+                tier="bounded",
+                model_class="economy",
+                model=args.hydrogen_model,
+                effort=effort,
+                score=score,
+                frontier=False,
+                rationale=f"{kind} is hard-capped to Hydrogen-class work; expensive reasoning is not justified for the deliverable",
+            ),
+            args,
         )
 
     exceptional_shape = (
@@ -76,21 +115,33 @@ def route(args: argparse.Namespace) -> Route:
         reason = "explicit frontier override" if args.force_frontier else (
             "exceptional critical shape" if exceptional_shape else "deep route failed repeatedly"
         )
-        return Route(
-            tier="exceptional",
-            model_class="frontier",
-            model=args.carbon_model,
-            effort=effort,
-            score=score,
-            frontier=True,
-            rationale=f"{reason}; Carbon is reserved for exceptional escalation only",
+        return _apply_policy(
+            Route(
+                tier="exceptional",
+                model_class="frontier",
+                model=args.carbon_model,
+                effort=effort,
+                score=score,
+                frontier=True,
+                rationale=f"{reason}; Carbon is reserved for exceptional escalation only",
+            ),
+            args,
         )
 
     if score <= 2:
-        return Route("bounded", "economy", args.hydrogen_model, "low", score, False, "bounded deterministic work")
+        return _apply_policy(
+            Route("bounded", "economy", args.hydrogen_model, "low", score, False, "bounded deterministic work"),
+            args,
+        )
     if score <= 6:
-        return Route("normal", "standard", args.neon_model, "medium", score, False, "ordinary engineering work; Neon is the default coding model")
-    return Route("deep", "standard", args.neon_model, "high", score, False, "deep engineering task; stay on Neon and raise effort before considering Carbon")
+        return _apply_policy(
+            Route("normal", "standard", args.neon_model, "medium", score, False, "ordinary engineering work; Neon is the default coding model"),
+            args,
+        )
+    return _apply_policy(
+        Route("deep", "standard", args.neon_model, "high", score, False, "deep engineering task; stay on Neon and raise effort before considering Carbon"),
+        args,
+    )
 
 
 def parser() -> argparse.ArgumentParser:
@@ -106,6 +157,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--carbon-model", default="gemini-4-carbon-high")
     p.add_argument("--force-frontier", action="store_true")
     p.add_argument("--frontier-high", action="store_true", help="Allow Carbon/high on an already frontier-worthy task.")
+    p.add_argument("--policy", choices=sorted(VALID_POLICIES), default=None)
+    p.add_argument("--allow-high-effort", action="store_true")
     p.add_argument("--json", action="store_true")
     p.add_argument("--self-test", action="store_true")
     return p
@@ -114,10 +167,24 @@ def parser() -> argparse.ArgumentParser:
 def self_test() -> None:
     p = parser()
     cases = [
-        (["--task-kind", "docs", "--risk", "critical", "--ambiguity", "high", "--breadth", "broad", "--verification", "weak"], "gemini-4-hydrogen-low", "low_or_medium"),
-        (["--task-kind", "feature", "--risk", "medium", "--ambiguity", "low", "--breadth", "moderate", "--verification", "strong"], "gemini-4-neon-medium", "medium"),
-        (["--task-kind", "migration", "--risk", "high", "--ambiguity", "medium", "--breadth", "broad", "--verification", "weak"], "gemini-4-neon-medium", "high"),
-        (["--task-kind", "debug", "--risk", "high", "--ambiguity", "high", "--breadth", "broad", "--verification", "weak", "--failed-attempts", "2"], "gemini-4-carbon-high", "medium"),
+        # Existing hybrid cases (explicit --allow-high-effort where high is expected)
+        (["--policy", "hybrid", "--task-kind", "docs", "--risk", "critical", "--ambiguity", "high", "--breadth", "broad", "--verification", "weak"], "gemini-4-hydrogen-low", "low_or_medium"),
+        (["--policy", "hybrid", "--task-kind", "feature", "--risk", "medium", "--ambiguity", "low", "--breadth", "moderate", "--verification", "strong"], "gemini-4-neon-medium", "medium"),
+        (["--policy", "hybrid", "--task-kind", "migration", "--risk", "high", "--ambiguity", "medium", "--breadth", "broad", "--verification", "weak", "--allow-high-effort"], "gemini-4-neon-medium", "high"),
+        (["--policy", "hybrid", "--task-kind", "debug", "--risk", "high", "--ambiguity", "high", "--breadth", "broad", "--verification", "weak", "--failed-attempts", "2"], "gemini-4-carbon-high", "medium"),
+        # Default medium effort clamping (without --allow-high-effort)
+        (["--policy", "hybrid", "--task-kind", "migration", "--risk", "high", "--ambiguity", "medium", "--breadth", "broad", "--verification", "weak"], "gemini-4-neon-medium", "medium"),
+        (["--policy", "hybrid", "--task-kind", "debug", "--risk", "critical", "--ambiguity", "high", "--breadth", "broad", "--verification", "weak", "--frontier-high"], "gemini-4-carbon-high", "medium"),
+        # gemini-heavy behavior
+        (["--policy", "gemini-heavy", "--task-kind", "docs", "--risk", "low"], "gemini-4-hydrogen-low", "low"),
+        (["--policy", "gemini-heavy", "--task-kind", "feature", "--risk", "medium"], "gemini-4-neon-medium", "medium"),
+        (["--policy", "gemini-heavy", "--task-kind", "migration", "--risk", "high", "--ambiguity", "medium", "--breadth", "broad", "--verification", "weak"], "gemini-4-neon-medium", "medium"),
+        # claude-heavy behavior
+        (["--policy", "claude-heavy", "--task-kind", "docs", "--risk", "low"], "haiku", "low"),
+        (["--policy", "claude-heavy", "--task-kind", "feature", "--risk", "medium", "--ambiguity", "low", "--breadth", "moderate", "--verification", "strong"], "sonnet", "medium"),
+        (["--policy", "claude-heavy", "--task-kind", "migration", "--risk", "high", "--ambiguity", "medium", "--breadth", "broad", "--verification", "weak"], "claude-opus-5-5", "medium"),
+        (["--policy", "claude-heavy", "--task-kind", "migration", "--risk", "high", "--ambiguity", "medium", "--breadth", "broad", "--verification", "weak", "--allow-high-effort"], "claude-opus-5-5", "high"),
+        (["--policy", "claude-heavy", "--task-kind", "debug", "--risk", "high", "--ambiguity", "high", "--breadth", "broad", "--verification", "weak", "--failed-attempts", "2"], "claude-opus-5-5", "medium"),
     ]
     for argv, model, effort in cases:
         a = p.parse_args(argv)

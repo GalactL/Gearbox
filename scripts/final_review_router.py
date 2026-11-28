@@ -5,6 +5,11 @@ import argparse
 import json
 from dataclasses import asdict, dataclass
 
+try:
+    from policy_resolver import VALID_POLICIES, load_config_policy
+except ImportError:
+    from scripts.policy_resolver import VALID_POLICIES, load_config_policy
+
 RISKS={"low","medium","high","critical"}
 VISIBILITY={"loud-local","mixed","silent"}
 TASK_GATES={"passed","not-applicable","failed"}
@@ -20,8 +25,13 @@ class FinalReviewRoute:
     verifier_required:bool
     rationale:list[str]
     review_focus:list[str]
+    effort_cap:str | None = "medium"
 
 def route(args:argparse.Namespace)->FinalReviewRoute:
+    active_policy = getattr(args, "policy", None) or load_config_policy()["model_policy"]
+    mono_provider = active_policy in {"gemini-heavy", "claude-heavy"}
+    effort_cap = None if getattr(args, "allow_high_effort", False) else "medium"
+
     missing=args.coverage_status=="not-provided" or args.quality_aggregate=="not-provided"
     if missing and not getattr(args,"legacy_incomplete_evidence",False):
         raise ValueError("coverage and quality evidence must be supplied; absence is not non-applicability")
@@ -63,10 +73,13 @@ def route(args:argparse.Namespace)->FinalReviewRoute:
         full.append(f"executable non-test change {args.exec_lines} >= full floor {args.full_exec_line_min}")
 
     if full:
+        cross_peer = bool(args.hybrid) and not mono_provider
+        reviewers = 1 if mono_provider else (2 if cross_peer else 1)
         return FinalReviewRoute(
-            mode="full",fresh_reviewers=2 if args.hybrid else 1,comprehensive_reviewer=True,
-            cross_provider_peer=bool(args.hybrid),verifier_required=True,rationale=full,
+            mode="full",fresh_reviewers=reviewers,comprehensive_reviewer=True,
+            cross_provider_peer=cross_peer,verifier_required=True,rationale=full,
             review_focus=uncovered or ["comprehensive integration consequence review"],
+            effort_cap=effort_cap,
         )
 
     focused=[]
@@ -86,6 +99,7 @@ def route(args:argparse.Namespace)->FinalReviewRoute:
             mode="focused",fresh_reviewers=1,comprehensive_reviewer=False,cross_provider_peer=False,
             verifier_required=True,rationale=focused,
             review_focus=uncovered or ["attack the silent/shared integration gap only"],
+            effort_cap=effort_cap,
         )
 
     if args.failure_visibility!="loud-local":
@@ -100,6 +114,7 @@ def route(args:argparse.Namespace)->FinalReviewRoute:
             "no high-consequence boundary forces a deeper final review",
         ],
         review_focus=[],
+        effort_cap=effort_cap,
     )
 
 def parser()->argparse.ArgumentParser:
@@ -114,22 +129,33 @@ def parser()->argparse.ArgumentParser:
     p.add_argument("--evidence-not-applicable-reason")
     p.add_argument("--hybrid",action="store_true");p.add_argument("--shared-seam",action="store_true");p.add_argument("--integration-repair",action="store_true")
     p.add_argument("--auth-permissions",action="store_true");p.add_argument("--billing-money",action="store_true");p.add_argument("--secrets-crypto",action="store_true");p.add_argument("--destructive-migration",action="store_true");p.add_argument("--persistence-data",action="store_true");p.add_argument("--public-contract",action="store_true");p.add_argument("--production-config",action="store_true");p.add_argument("--concurrency",action="store_true");p.add_argument("--architecture-change",action="store_true")
-    p.add_argument("--exec-lines",type=int);p.add_argument("--full-exec-line-min",type=int,default=200);p.add_argument("--json",action="store_true");p.add_argument("--self-test",action="store_true")
+    p.add_argument("--exec-lines",type=int);p.add_argument("--full-exec-line-min",type=int,default=200)
+    p.add_argument("--policy",choices=sorted(VALID_POLICIES),default=None)
+    p.add_argument("--allow-high-effort",action="store_true")
+    p.add_argument("--json",action="store_true");p.add_argument("--self-test",action="store_true")
     return p
 
 def self_test():
     p=parser()
     defaults=["--coverage-status","complete","--quality-aggregate","pass"]
     cases=[
-        (["--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--coverage-status","complete","--quality-aggregate","pass"],"lite",0),
-        (["--risk","medium","--failure-visibility","silent","--task-review-gates","passed"],"focused",1),
-        (["--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--coverage-status","gaps","--uncovered-failure-mode","retry duplication"],"focused",1),
-        (["--risk","medium","--failure-visibility","loud-local","--task-review-gates","passed","--public-contract"],"full",1),
-        (["--risk","critical","--failure-visibility","silent","--task-review-gates","passed","--hybrid"],"full",2),
+        (["--policy","hybrid","--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--coverage-status","complete","--quality-aggregate","pass"],"lite",0),
+        (["--policy","hybrid","--risk","medium","--failure-visibility","silent","--task-review-gates","passed"],"focused",1),
+        (["--policy","hybrid","--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--coverage-status","gaps","--uncovered-failure-mode","retry duplication"],"focused",1),
+        (["--policy","hybrid","--risk","medium","--failure-visibility","loud-local","--task-review-gates","passed","--public-contract"],"full",1),
+        (["--policy","hybrid","--risk","critical","--failure-visibility","silent","--task-review-gates","passed","--hybrid"],"full",2),
+        (["--policy","gemini-heavy","--risk","critical","--failure-visibility","silent","--task-review-gates","passed","--hybrid"],"full",1),
+        (["--policy","claude-heavy","--risk","critical","--failure-visibility","silent","--task-review-gates","passed","--hybrid"],"full",1),
     ]
     for argv,mode,n in cases:
         result=route(p.parse_args(defaults+argv));assert result.mode==mode,(argv,asdict(result));assert result.fresh_reviewers==n
-    focus=route(p.parse_args(defaults+["--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--coverage-status","gaps","--uncovered-failure-mode","x"]))
+    gh=route(p.parse_args(defaults+["--policy","gemini-heavy","--risk","critical","--failure-visibility","silent","--task-review-gates","passed","--hybrid"]))
+    assert gh.cross_provider_peer is False and gh.fresh_reviewers==1 and gh.effort_cap=="medium"
+    ch=route(p.parse_args(defaults+["--policy","claude-heavy","--risk","critical","--failure-visibility","silent","--task-review-gates","passed","--hybrid"]))
+    assert ch.cross_provider_peer is False and ch.fresh_reviewers==1 and ch.effort_cap=="medium"
+    high=route(p.parse_args(defaults+["--policy","gemini-heavy","--risk","critical","--failure-visibility","silent","--task-review-gates","passed","--allow-high-effort"]))
+    assert high.effort_cap is None
+    focus=route(p.parse_args(defaults+["--policy","hybrid","--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--coverage-status","gaps","--uncovered-failure-mode","x"]))
     assert focus.review_focus==["x"]
     for bad in [
         ["--risk","low","--failure-visibility","loud-local","--task-review-gates","failed"],
@@ -142,7 +168,7 @@ def self_test():
         route(p.parse_args(defaults+["--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--behavior-transfer"]))
         raise AssertionError("transfer without challenge must block")
     except ValueError: pass
-    assert route(p.parse_args(defaults+["--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--behavior-transfer","--contract-challenge-status","reviewed"])).mode=="focused"
+    assert route(p.parse_args(defaults+["--policy","hybrid","--risk","low","--failure-visibility","loud-local","--task-review-gates","passed","--behavior-transfer","--contract-challenge-status","reviewed"])).mode=="focused"
     print("PASS: final-review-router")
 
 def main():
