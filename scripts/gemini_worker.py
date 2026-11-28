@@ -38,7 +38,7 @@ def git(repo, *args):
     proc = subprocess.run(["git", "-C", str(repo), *args], text=True, capture_output=True)
     if proc.returncode:
         fail("git failed: " + proc.stderr.strip())
-    return proc.stdout.strip()
+    return proc.stdout.rstrip("\r\n")
 
 
 def command(bin_name, prompt, model, schema, mode, effort=None):
@@ -66,10 +66,18 @@ def parse_response(raw, kind):
     return envelope, payload
 
 
+def parse_porcelain_paths(porcelain: str) -> list[str]:
+    return sorted({
+        line[3:].split(" -> ")[-1]
+        for line in porcelain.splitlines()
+        if len(line) > 3
+    })
+
+
 def changed_paths(repo, base):
     names = set(git(repo, "diff", "--name-only", base, "HEAD").splitlines())
     porcelain = git(repo, "status", "--porcelain", "--untracked-files=all")
-    names.update(line[3:].split(" -> ")[-1] for line in porcelain.splitlines())
+    names.update(parse_porcelain_paths(porcelain))
     return sorted(p for p in names if p)
 
 
@@ -154,6 +162,10 @@ def self_test():
     else:
         raise AssertionError("Accepted failed execution")
     assert outside_ownership(["src/a.py", "docs/readme.md"], ["src"]) == ["docs/readme.md"]
+    assert parse_porcelain_paths(" M references/control-plane.md\n?? docs/new.md\n") == [
+        "docs/new.md",
+        "references/control-plane.md",
+    ]
 
     sample_models = (
         "Fetching available models...\n"
