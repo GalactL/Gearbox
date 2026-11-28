@@ -24,7 +24,20 @@ Ce dépôt (`GalactL/Gearbox`) est un fork de `Bambijow/Gearbox` qui renforce le
 
 ## Installation depuis GitHub
 
-Ce dépôt (`GalactL/Gearbox`, fork de `Bambijow/Gearbox`) contient les plugins Claude Code et Antigravity. Construire le bundle Antigravity avec `python3 scripts/build_antigravity.py` avant l'installation via `agy plugin install dist/gearbox-antigravity`.
+Ce dépôt (`GalactL/Gearbox`, fork de `Bambijow/Gearbox`) contient les plugins Claude Code et Antigravity.
+
+### Antigravity (`agy`)
+
+Clone le fork sur ton PC (si ce n'est pas déjà fait), construis le bundle Antigravity, puis installe le plugin :
+
+```bash
+git clone https://github.com/GalactL/Gearbox.git
+cd Gearbox
+python scripts/build_antigravity.py   # ou python3 selon ton installation
+agy plugin install dist/gearbox-antigravity
+```
+
+### Claude Code
 
 Sur Claude Code v2.1.275 ou plus récent, le plus simple est une seule commande :
 
@@ -52,7 +65,9 @@ claude plugin update gearbox@gearbox
 
 Une session déjà ouverte peut ensuite appliquer la nouvelle version avec `/reload-plugins` lorsque Claude Code le demande.
 
-Le plugin garde sa configuration projet dans `.gearbox/` et ses données temporaires de run dans `.gearbox/runs/`.
+### Initialisation sur un projet
+
+Une fois le plugin installé, lance `/gearbox:setup` dans le dépôt cible pour initialiser `.gearbox/config.md`. Le plugin garde sa configuration projet dans `.gearbox/` et ses données temporaires de run dans `.gearbox/runs/`.
 
 ### Migration depuis l’ancien Steelthread
 
