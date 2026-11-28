@@ -1,7 +1,7 @@
 ---
 name: task-reviewer
 description: "Use this read-only Claude reviewer for a normal Gemini-implemented task in hybrid mode, or as the medium adaptive reviewer outside hybrid mode. <example>Context: Gemini Neon/medium implemented an API validation task with focused tests. user: Gate this task before integration. assistant: Launch task-reviewer with the task packet, base/head refs, and focused evidence. <commentary>Claude Sonnet/medium supplies the opposite-provider SPEC + QUALITY review.</commentary></example> <example>Context: A non-hybrid medium-risk task needs a fresh independent review. user: Review the bounded task. assistant: Launch task-reviewer with only the review package. <commentary>The same compact two-verdict reviewer can be used adaptively outside hybrid mode.</commentary></example>"
-model: inherit
+model: sonnet
 effort: medium
 color: yellow
 tools: ["Read", "Grep", "Glob", "Bash"]

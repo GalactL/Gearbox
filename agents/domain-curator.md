@@ -1,7 +1,7 @@
 ---
 name: domain-curator
 description: "Use this narrow documentation agent only after Gearbox has resolved a canonical domain term or a qualifying hard-to-reverse architecture decision. <example>Context: Brainstorming resolved that 'Account' and 'Workspace' are distinct concepts and the repository glossary is stale. user: Persist the domain decision. assistant: Launch domain-curator with the accepted wording and evidence. <commentary>The curator updates only GLOSSARY/GLOSSARY-MAP or a qualifying ADR; it does not invent product semantics.</commentary></example>"
-model: inherit
+model: sonnet
 effort: low
 color: magenta
 tools: ["Read", "Grep", "Glob", "Write", "Edit"]

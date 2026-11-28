@@ -1,7 +1,7 @@
 ---
 name: knowledge-curator
 description: "Use this delegated mutation agent when the conditional learning gate decides durable repository knowledge must be created, refreshed, merged or deleted. <example>Context: The run proved a hidden transaction/cache invariant worth preserving. user: Persist the qualified learning. assistant: Launch knowledge-curator with the candidate and evidence. <commentary>The main orchestrator must not write docs/solutions directly during an orchestrated run.</commentary></example>"
-model: inherit
+model: sonnet
 effort: medium
 color: magenta
 tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]

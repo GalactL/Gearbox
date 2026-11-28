@@ -1,7 +1,7 @@
 ---
 name: worker-xhigh
 description: "Use this isolated implementation worker when Gearbox routes a bounded DAG task to Claude at xhigh effort. <example>Context: The DAG has a task with an explicit ownership packet. user: Execute the routed task. assistant: Launch worker-xhigh with the task packet and selected model override. <commentary>The orchestrator chose this effort tier from risk/complexity; the dedicated integrator owns mechanical integration.</commentary></example>"
-model: inherit
+model: claude-opus-5-5
 effort: xhigh
 color: red
 ---

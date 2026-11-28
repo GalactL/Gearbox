@@ -53,7 +53,7 @@ def build(destination: Path):
     )
     (agents / "gearbox-inspector.md").write_text(
         "---\nname: gearbox-inspector\ndescription: Read-only repository and change inspection for Gearbox.\n"
-        "model: inherit\nmainAgent: false\nsubagent: true\ncommandExecutionPolicy: off\n"
+        "model: gemini-4-neon-medium\nmainAgent: false\nsubagent: true\ncommandExecutionPolicy: off\n"
         "tools: [view_file, grep_search, find_by_name, send_message]\n---\n\n"
         "Inspect source, dependency edges and evidence. Do not mutate files. "
         "This is a Gemini inspection assistant, NOT an independent Claude review.\n",
@@ -71,6 +71,7 @@ def self_test():
         assert (out / "scripts" / "codex_worker.py").exists() is False
         assert len(list((out / "agents").glob("*.md"))) == 2
         assert "claude-opus" not in "\n".join(p.read_text() for p in (out / "agents").glob("*.md"))
+        assert "model: inherit" not in "\n".join(p.read_text() for p in (out / "agents").glob("*.md"))
         assert json.loads((out / "hooks.json").read_text())["gearbox-control-plane"]["enabled"]
     print("PASS: clean Antigravity bundle self-test")
 

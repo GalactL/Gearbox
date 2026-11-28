@@ -1,7 +1,7 @@
 ---
 name: task-reviewer-high
 description: "Use this read-only Claude reviewer for deep or high-risk work implemented by Gemini when hybrid mode requires an opposite-provider review. <example>Context: Gemini Neon/high changed persistence semantics and tests. user: Gate the task before integration. assistant: Launch task-reviewer-high with the scoped review package. <commentary>Claude Opus/high provides an independent provider and stronger reasoning for the risky seam.</commentary></example> <example>Context: A Gemini worker changed auth or concurrency logic. user: Review it independently. assistant: Launch task-reviewer-high without the implementation conversation. <commentary>The reviewer sees requirements, diff, and evidence, not the worker's reasoning.</commentary></example>"
-model: inherit
+model: claude-opus-5-5
 effort: high
 color: magenta
 tools: ["Read", "Grep", "Glob", "Bash"]

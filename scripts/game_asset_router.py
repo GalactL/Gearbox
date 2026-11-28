@@ -6,6 +6,8 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import policy_resolver
+
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=ROOT/"orchestration-registry.json"
 THREE_D_CAPABILITIES=("blender","godot")
@@ -47,7 +49,25 @@ def _pick(available:dict[str,str],names:tuple[str,...])->str|None:
             return available[name]
     return None
 
-def route(task_kind:str,claude_capabilities:list[str],gemini_capabilities:list[str],three_d:bool=False)->Route:
+def _role_tier(model:str)->str:
+    if model=="gemini-4-carbon-high":
+        return "frontier"
+    if model=="claude-opus-5-5":
+        return "director"
+    if model=="gemini-4-neon-high":
+        return "deep"
+    if model in {"haiku","gemini-4-hydrogen-low"}:
+        return "economy"
+    return "standard"
+
+def route(
+    task_kind:str,
+    claude_capabilities:list[str],
+    gemini_capabilities:list[str],
+    three_d:bool=False,
+    policy:str|None=None,
+    allow_high_effort:bool=False,
+)->Route:
     routes=_routes()
     if task_kind not in routes:
         raise SystemExit(f"unknown game-asset task kind: {task_kind}")
@@ -122,33 +142,99 @@ def route(task_kind:str,claude_capabilities:list[str],gemini_capabilities:list[s
         "review-3d":"3D asset review is pinned to Gemini GPT-6.2 Carbon with a live 3D inspection capability",
     }[task_kind]
 
+    owner_cap="gemini" if task_kind in {"model-3d","review-3d"} else None
+    engine,model,effort=policy_resolver.resolve_role(
+        _role_tier(base["model"]),
+        base["engine"],
+        base["model"],
+        base["effort"],
+        policy=policy,
+        allow_high_effort=allow_high_effort,
+        capability_engine=owner_cap,
+    )
+
+    review_engine=base.get("review_engine")
+    review_model=base.get("review_model")
+    if review_engine and review_model:
+        review_cap="gemini" if task_kind=="model-3d" else None
+        review_engine,review_model,_=policy_resolver.resolve_role(
+            _role_tier(review_model),
+            review_engine,
+            review_model,
+            "medium",
+            policy=policy,
+            allow_high_effort=allow_high_effort,
+            capability_engine=review_cap,
+        )
+
+    delegate_engine=base.get("delegate_engine")
+    delegate_model="gemini-4-carbon-high" if task_kind=="motion-design" and three_d else base.get("delegate_model")
+    delegate_effort=base.get("delegate_effort")
+    if delegate_engine and delegate_model:
+        delegate_cap="gemini" if (task_kind=="motion-design" and three_d) else None
+        delegate_engine,delegate_model,delegate_effort=policy_resolver.resolve_role(
+            _role_tier(delegate_model),
+            delegate_engine,
+            delegate_model,
+            delegate_effort,
+            policy=policy,
+            allow_high_effort=allow_high_effort,
+            capability_engine=delegate_cap,
+        )
+
     return Route(
-        task_kind=task_kind,forced=True,engine=base["engine"],model=base["model"],effort=base["effort"],mode=mode,
+        task_kind=task_kind,forced=True,engine=engine,model=model,effort=effort or "medium",mode=mode,
         required_capabilities=required,preferred_capabilities=preferred,blocked=blocked,blocker=blocker,
-        review_engine=base.get("review_engine"),review_model=base.get("review_model"),
-        delegate_engine=base.get("delegate_engine"),delegate_model=("gemini-4-carbon-high" if task_kind=="motion-design" and three_d else base.get("delegate_model")),delegate_effort=base.get("delegate_effort"),
+        review_engine=review_engine,review_model=review_model,
+        delegate_engine=delegate_engine,delegate_model=delegate_model,delegate_effort=delegate_effort,
         delegate_required_capabilities=delegate_required,delegation_available=delegation_available,
         delegation_required=delegation_required,delegation_policy=delegation_policy,rationale=rationale,
     )
 
 def self_test()->None:
-    image=route("asset-image",[],[])
-    assert image.engine=="gemini" and image.model=="gemini-4-neon-medium" and not image.blocked
-    pixel=route("pixel-art",[],["aseprite","godot"])
-    assert pixel.required_capabilities==["aseprite"] and pixel.mode=="aseprite-mcp"
-    direct=route("model-3d",["blender"],["blender"])
-    assert direct.model=="gemini-4-carbon-high" and direct.delegate_model is None and direct.review_model=="gemini-4-carbon-high"
-    delegated=route("model-3d",[],["blender"])
+    # hybrid + medium effort cap
+    image=route("asset-image",[],[],policy="hybrid")
+    assert image.engine=="gemini" and image.model=="gemini-4-neon-medium" and image.effort=="medium" and not image.blocked
+    pixel=route("pixel-art",[],["aseprite","godot"],policy="hybrid")
+    assert pixel.required_capabilities==["aseprite"] and pixel.mode=="aseprite-mcp" and pixel.effort=="medium"
+    direct=route("model-3d",["blender"],["blender"],policy="hybrid")
+    assert direct.engine=="gemini" and direct.model=="gemini-4-carbon-high" and direct.effort=="medium" and direct.delegate_model is None and direct.review_model=="gemini-4-carbon-high"
+    delegated=route("model-3d",[],["blender"],policy="hybrid")
     assert delegated.mode=="gemini-carbon-3d-execution" and not delegated.delegation_required and delegated.required_capabilities==["blender"]
-    assert route("model-3d",[],[]).blocked
-    assert route("model-3d",["blender"],[]).blocked
-    motion=route("motion-design",["godot"],["blender"])
-    assert motion.delegate_model=="gemini-4-neon-high" and motion.delegation_available
-    motion3d=route("motion-design",["godot"],["blender"],three_d=True)
-    assert motion3d.delegate_model=="gemini-4-carbon-high" and motion3d.delegation_required and motion3d.delegate_required_capabilities==["blender"]
-    assert route("motion-design",["godot"],[],three_d=True).blocked
-    review=route("review-3d",["blender"],["godot"])
-    assert review.model=="gemini-4-carbon-high" and review.required_capabilities==["godot"]
+    assert route("model-3d",[],[],policy="hybrid").blocked
+    assert route("model-3d",["blender"],[],policy="hybrid").blocked
+    motion=route("motion-design",["godot"],["blender"],policy="hybrid")
+    assert motion.engine=="claude" and motion.model=="claude-opus-5-5" and motion.effort=="medium"
+    assert motion.delegate_engine=="gemini" and motion.delegate_model=="gemini-4-neon-high" and motion.delegate_effort=="medium" and motion.delegation_available
+    motion3d=route("motion-design",["godot"],["blender"],three_d=True,policy="hybrid")
+    assert motion3d.delegate_engine=="gemini" and motion3d.delegate_model=="gemini-4-carbon-high" and motion3d.delegation_required and motion3d.delegate_required_capabilities==["blender"]
+    assert route("motion-design",["godot"],[],three_d=True,policy="hybrid").blocked
+    review=route("review-3d",["blender"],["godot"],policy="hybrid")
+    assert review.engine=="gemini" and review.model=="gemini-4-carbon-high" and review.effort=="medium" and review.required_capabilities==["godot"]
+
+    # gemini-heavy
+    gem_motion=route("motion-design",["godot"],["blender"],policy="gemini-heavy")
+    assert gem_motion.engine=="gemini" and gem_motion.model=="gemini-4-neon-high" and gem_motion.effort=="medium"
+    assert gem_motion.delegate_engine=="gemini" and gem_motion.delegate_model=="gemini-4-neon-high" and gem_motion.delegate_effort=="medium"
+    gem_video=route("video-create",["fal-video"],[],policy="gemini-heavy")
+    assert gem_video.engine=="gemini" and gem_video.model=="gemini-4-neon-high" and gem_video.effort=="medium"
+    assert gem_video.delegate_engine=="gemini" and gem_video.delegate_model=="gemini-4-neon-medium"
+
+    # claude-heavy (with hard 3D capability locks on Gemini)
+    cl_image=route("asset-image",[],[],policy="claude-heavy")
+    assert cl_image.engine=="claude" and cl_image.model=="sonnet" and cl_image.effort=="medium"
+    cl_motion=route("motion-design",["godot"],["blender"],policy="claude-heavy")
+    assert cl_motion.engine=="claude" and cl_motion.model=="claude-opus-5-5" and cl_motion.delegate_engine=="claude" and cl_motion.delegate_model=="claude-opus-5-5"
+    cl_motion3d=route("motion-design",["godot"],["blender"],three_d=True,policy="claude-heavy")
+    assert cl_motion3d.engine=="claude" and cl_motion3d.model=="claude-opus-5-5"
+    assert cl_motion3d.delegate_engine=="gemini" and cl_motion3d.delegate_model=="gemini-4-carbon-high"
+    cl_3d=route("model-3d",["blender"],["blender"],policy="claude-heavy")
+    assert cl_3d.engine=="gemini" and cl_3d.model=="gemini-4-carbon-high" and cl_3d.review_engine=="gemini" and cl_3d.review_model=="gemini-4-carbon-high"
+    cl_rev3d=route("review-3d",["blender"],["godot"],policy="claude-heavy")
+    assert cl_rev3d.engine=="gemini" and cl_rev3d.model=="gemini-4-carbon-high"
+
+    # effort ceiling check
+    assert policy_resolver.clamp_effort("high",False)=="medium"
     print("PASS: game-asset-router self-test")
 
 def main()->int:
@@ -159,6 +245,8 @@ def main()->int:
     ap.add_argument("--available-capability",action="append",default=[])
     ap.add_argument("--claude-capability",action="append",default=[])
     ap.add_argument("--gemini-capability",action="append",default=[])
+    ap.add_argument("--policy",choices=sorted(policy_resolver.VALID_POLICIES),default=None)
+    ap.add_argument("--allow-high-effort",action="store_true")
     ap.add_argument("--json",action="store_true")
     args=ap.parse_args()
     if args.self_test:
@@ -166,7 +254,10 @@ def main()->int:
     if not args.task_kind: ap.error("--task-kind is required")
     if args.three_d and args.task_kind!="motion-design": ap.error("--three-d is only valid for motion-design")
     shared=args.available_capability
-    result=route(args.task_kind,[*shared,*args.claude_capability],[*shared,*args.gemini_capability],three_d=args.three_d)
+    result=route(
+        args.task_kind,[*shared,*args.claude_capability],[*shared,*args.gemini_capability],
+        three_d=args.three_d,policy=args.policy,allow_high_effort=args.allow_high_effort,
+    )
     if args.json: print(json.dumps(asdict(result),indent=2,ensure_ascii=False))
     else: print(f"{result.task_kind}: {result.engine}/{result.model} effort={result.effort} mode={result.mode}")
     return 7 if result.blocked else 0

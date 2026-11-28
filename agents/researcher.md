@@ -1,7 +1,7 @@
 ---
 name: researcher
 description: "Use this read-focused agent when a Gearbox decision depends on external or broad factual research. <example>Context: A migration decision depends on the current framework API and compatibility guarantees. user: Research the upstream behavior. assistant: Launch researcher with one question and a run-note destination. <commentary>The research stays out of the parent context and returns a compact pointer backed by primary sources.</commentary></example>"
-model: inherit
+model: sonnet
 effort: medium
 color: cyan
 ---

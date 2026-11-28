@@ -6,6 +6,8 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import policy_resolver
+
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=ROOT/"orchestration-registry.json"
 
@@ -27,7 +29,16 @@ def _routes()->dict:
     data=json.loads(REGISTRY.read_text(encoding="utf-8"))
     return data["routing_defaults"]["product_quality"]
 
-def route(task_kind:str)->Route:
+def _role_tier(model:str)->str:
+    if model in {"claude-opus-5-5","gemini-4-neon-high"}:
+        return "director"
+    if model=="gemini-4-carbon-high":
+        return "frontier"
+    if model in {"haiku","gemini-4-hydrogen-low"}:
+        return "economy"
+    return "standard"
+
+def route(task_kind:str,policy:str|None=None,allow_high_effort:bool=False)->Route:
     routes=_routes()
     if task_kind not in routes:
         raise SystemExit(f"unknown product-quality task kind: {task_kind}")
@@ -42,36 +53,96 @@ def route(task_kind:str)->Route:
         "audio-design":"Opus owns sonic direction; Gemini may execute bounded engine/middleware wiring",
         "level-design":"Opus owns spatial/gameplay direction; Gemini may execute blockout; fresh Opus reviews playtest evidence",
     }[task_kind]
+
+    owner_engine,owner_model,owner_effort=policy_resolver.resolve_role(
+        _role_tier(cfg["owner_model"]),
+        cfg["owner_engine"],
+        cfg["owner_model"],
+        cfg["owner_effort"],
+        policy=policy,
+        allow_high_effort=allow_high_effort,
+    )
+
+    executor_engine=cfg.get("executor_engine")
+    executor_model=cfg.get("executor_model")
+    executor_effort=cfg.get("executor_effort")
+    if executor_engine and executor_model:
+        executor_engine,executor_model,executor_effort=policy_resolver.resolve_role(
+            _role_tier(executor_model),
+            executor_engine,
+            executor_model,
+            executor_effort,
+            policy=policy,
+            allow_high_effort=allow_high_effort,
+        )
+
+    reviewer_engine=cfg.get("reviewer_engine")
+    reviewer_model=cfg.get("reviewer_model")
+    reviewer_effort=cfg.get("reviewer_effort")
+    if reviewer_engine and reviewer_model:
+        reviewer_engine,reviewer_model,reviewer_effort=policy_resolver.resolve_role(
+            _role_tier(reviewer_model),
+            reviewer_engine,
+            reviewer_model,
+            reviewer_effort,
+            policy=policy,
+            allow_high_effort=allow_high_effort,
+        )
+
     return Route(
         task_kind=task_kind,
-        owner_engine=cfg["owner_engine"],owner_model=cfg["owner_model"],owner_effort=cfg["owner_effort"],
-        executor_engine=cfg.get("executor_engine"),executor_model=cfg.get("executor_model"),executor_effort=cfg.get("executor_effort"),
-        reviewer_engine=cfg.get("reviewer_engine"),reviewer_model=cfg.get("reviewer_model"),reviewer_effort=cfg.get("reviewer_effort"),
+        owner_engine=owner_engine,owner_model=owner_model,owner_effort=owner_effort or "medium",
+        executor_engine=executor_engine,executor_model=executor_model,executor_effort=executor_effort,
+        reviewer_engine=reviewer_engine,reviewer_model=reviewer_model,reviewer_effort=reviewer_effort,
         rationale=rationale,
     )
 
 def self_test()->None:
-    ds=route("design-system")
-    assert ds.owner_model=="claude-opus-5-5" and ds.executor_model=="gemini-4-neon-medium"
-    a11y=route("a11y-audit")
-    assert a11y.owner_model=="sonnet" and a11y.owner_effort=="high"
-    perf=route("experience-perf")
-    assert perf.owner_engine=="gemini" and perf.reviewer_model=="sonnet"
-    level=route("level-design")
-    assert level.owner_model=="claude-opus-5-5" and level.reviewer_model=="claude-opus-5-5"
+    # hybrid + medium effort cap
+    ds=route("design-system",policy="hybrid")
+    assert ds.owner_engine=="claude" and ds.owner_model=="claude-opus-5-5" and ds.owner_effort=="medium"
+    assert ds.executor_engine=="gemini" and ds.executor_model=="gemini-4-neon-medium" and ds.executor_effort=="medium"
+    assert ds.reviewer_engine=="claude" and ds.reviewer_model=="sonnet" and ds.reviewer_effort=="medium"
+    a11y=route("a11y-audit",policy="hybrid")
+    assert a11y.owner_model=="sonnet" and a11y.owner_effort=="medium"
+    perf=route("experience-perf",policy="hybrid")
+    assert perf.owner_engine=="gemini" and perf.reviewer_model=="sonnet" and perf.owner_effort=="medium"
+    level=route("level-design",policy="hybrid")
+    assert level.owner_model=="claude-opus-5-5" and level.reviewer_model=="claude-opus-5-5" and level.reviewer_effort=="medium"
+
+    # gemini-heavy
+    gem_ds=route("design-system",policy="gemini-heavy")
+    assert gem_ds.owner_engine=="gemini" and gem_ds.owner_model=="gemini-4-neon-high" and gem_ds.owner_effort=="medium"
+    assert gem_ds.executor_engine=="gemini" and gem_ds.executor_model=="gemini-4-neon-medium"
+    assert gem_ds.reviewer_engine=="gemini" and gem_ds.reviewer_model=="gemini-4-neon-medium"
+    gem_level=route("level-design",policy="gemini-heavy")
+    assert gem_level.owner_model=="gemini-4-neon-high" and gem_level.reviewer_model=="gemini-4-neon-high"
+
+    # claude-heavy
+    cl_ds=route("design-system",policy="claude-heavy")
+    assert cl_ds.owner_engine=="claude" and cl_ds.owner_model=="claude-opus-5-5" and cl_ds.owner_effort=="medium"
+    assert cl_ds.executor_engine=="claude" and cl_ds.executor_model=="sonnet"
+    assert cl_ds.reviewer_engine=="claude" and cl_ds.reviewer_model=="sonnet"
+    cl_perf=route("experience-perf",policy="claude-heavy")
+    assert cl_perf.owner_engine=="claude" and cl_perf.owner_model=="sonnet" and cl_perf.executor_engine=="claude" and cl_perf.executor_model=="sonnet"
+
+    # effort ceiling check
+    assert policy_resolver.clamp_effort("high",False)=="medium"
     print("PASS: product-quality-router self-test")
 
 def main()->int:
     ap=argparse.ArgumentParser(description="Deterministic specialist routing for Gearbox product/design quality lanes.")
     ap.add_argument("--self-test",action="store_true")
     ap.add_argument("--task-kind",choices=sorted(_routes()))
+    ap.add_argument("--policy",choices=sorted(policy_resolver.VALID_POLICIES),default=None)
+    ap.add_argument("--allow-high-effort",action="store_true")
     ap.add_argument("--json",action="store_true")
     args=ap.parse_args()
     if args.self_test:
         self_test(); return 0
     if not args.task_kind:
         ap.error("--task-kind is required")
-    result=route(args.task_kind)
+    result=route(args.task_kind,policy=args.policy,allow_high_effort=args.allow_high_effort)
     if args.json:
         print(json.dumps(asdict(result),indent=2,ensure_ascii=False))
     else:

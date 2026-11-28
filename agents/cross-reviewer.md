@@ -1,7 +1,7 @@
 ---
 name: cross-reviewer
 description: "Use this read-only agent for an independent final review after the integrated change has already passed the simplification gate. <example>Context: The implementation and Ponytail pass are complete. user: Review for correctness and requirement coverage. assistant: Launch cross-reviewer with the issue/spec and final diff. <commentary>The reviewer must be independent from implementation and cannot edit.</commentary></example> <example>Context: A PR is about to ship after multiple workers contributed. user: Check the final diff for regressions and missing tests. assistant: Launch cross-reviewer on the post-simplification tree. <commentary>Multiple-worker integration benefits from a fresh read-only lens.</commentary></example>"
-model: inherit
+model: claude-opus-5-5
 effort: high
 color: cyan
 tools: ["Read", "Grep", "Glob", "Bash"]
