@@ -13,6 +13,7 @@ from pathlib import Path
 FRONT = {"issue", "loop", "flow", "resume", "continue-pr", "autopilot", "reverse"}
 MUTATIONS = {"write_to_file", "replace_file_content", "multi_replace_file_content"}
 READ = {"pwd", "ls", "rg", "grep", "head", "tail", "cat", "wc", "stat", "realpath"}
+READONLY_SUBAGENTS = {"research", "gearbox-inspector"}
 SCRIPTS = {"run_state.py", "route_task.py", "gemini_worker.py", "claude_review_worker.py", "gemini_claude_router.py", "worktree_manager.py", "issue_preflight.py", "evidence.py", "child_jobs.py", "usage_ledger.py"}
 
 
@@ -59,12 +60,32 @@ def evaluate(event, active):
     if not active:
         return {"decision": "allow", "reason": "No active Gearbox guarded run"}
     call = event.get("toolCall") or {}
+    if not isinstance(call, dict):
+        return {"decision": "deny", "reason": "Malformed toolCall"}
     name = call.get("name")
-    args = call.get("args") or {}
+    args = call.get("args", {})
     if name in MUTATIONS:
         return {"decision": "deny", "reason": "Delegate product edits to a worker"}
     if name == "run_command" and (not isinstance(args, dict) or not shell_allowed(args.get("CommandLine", ""))):
         return {"decision": "deny", "reason": "Orchestrator shell command is not approved"}
+    if name == "invoke_subagent":
+        if not isinstance(args, dict):
+            return {"decision": "deny", "reason": "Malformed invoke_subagent arguments"}
+        model = args.get("Model")
+        type_name = args.get("TypeName")
+        workspace = args.get("Workspace")
+        if not isinstance(model, str) or not model.strip() or model.strip() == "inherit":
+            return {"decision": "deny", "reason": "invoke_subagent requires an explicit non-inherit Model"}
+        if type_name not in READONLY_SUBAGENTS:
+            return {
+                "decision": "deny",
+                "reason": "invoke_subagent is restricted to read-only agents (research, gearbox-inspector); use gemini_worker.py or claude_review_worker.py",
+            }
+        if workspace is not None and workspace != "inherit":
+            return {
+                "decision": "deny",
+                "reason": "invoke_subagent must use Workspace='inherit'; isolated workers must use gemini_worker.py",
+            }
     return {"decision": "allow", "reason": "Allowed by Gearbox"}
 
 
@@ -96,6 +117,26 @@ def self_test():
     assert evaluate(event, False)["decision"] == "allow"
     event["toolCall"] = {"name": "run_command", "args": {"CommandLine": "rm -rf src"}}
     assert evaluate(event, True)["decision"] == "deny"
+    event["toolCall"] = {"name": "invoke_subagent", "args": "invalid"}
+    assert evaluate(event, True)["decision"] == "deny"
+    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": "inherit"}}
+    res = evaluate(event, True)
+    assert res["decision"] == "deny" and res["reason"] == "invoke_subagent requires an explicit non-inherit Model"
+    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research"}}
+    res = evaluate(event, True)
+    assert res["decision"] == "deny" and res["reason"] == "invoke_subagent requires an explicit non-inherit Model"
+    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "self", "Model": "flash"}}
+    res = evaluate(event, True)
+    assert res["decision"] == "deny" and "read-only agents" in res["reason"]
+    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": "flash", "Workspace": "branch"}}
+    res = evaluate(event, True)
+    assert res["decision"] == "deny" and "Workspace='inherit'" in res["reason"]
+    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": "flash"}}
+    assert evaluate(event, True)["decision"] == "allow"
+    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "research", "Model": "flash", "Workspace": "inherit"}}
+    assert evaluate(event, True)["decision"] == "allow"
+    event["toolCall"] = {"name": "invoke_subagent", "args": {"TypeName": "gearbox-inspector", "Model": "flash_lite"}}
+    assert evaluate(event, True)["decision"] == "allow"
     print("PASS: antigravity guard self-test")
 
 
