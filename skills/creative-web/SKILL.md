@@ -1,6 +1,6 @@
 ---
 name: creative-web
-description: "Create high-craft interactive web experiences where motion, interaction, typography, spatial composition, canvas/WebGL, or narrative behavior are part of the product. Uses Opus 5.5 creative direction, optional Inspo/comp generation, Gemini GPT-6.1 Neon implementation, explicit interaction contracts, anti-slop/anti-gimmick gates, performance fallbacks, and fresh rendered review."
+description: "Create high-craft interactive web experiences where motion, interaction, typography, spatial composition, canvas/WebGL, or narrative behavior are part of the product. Uses policy-routed creative direction, optional Inspo/comp generation, implementation, explicit interaction contracts, anti-slop/anti-gimmick gates, performance fallbacks, and fresh rendered review."
 argument-hint: "[brief/experience] [--comp auto|require|skip] [--apply]"
 ---
 
@@ -10,7 +10,9 @@ Read `references/web-design-contract.md`, `references/web-design-anti-slop.md`, 
 
 Use this lane only when interaction/motion/spatial behavior is part of the requested experience, not merely because a page should look premium.
 
-The `creative-web-director` (Opus 5.5/high) owns the interaction thesis, art direction, scene/state architecture, creative-tech choice, motion hierarchy, fallback strategy and acceptance. It may use Inspo as evidence, never as a template and never to imitate a specific creator.
+Resolve the lane with `scripts/web_design_router.py --creative`. It resolves `director`, `comp_generator`, `builder`, and `reviewer` from `.gearbox/config.md` `model_policy` (or `--policy`), with `effort <= medium` by default (escalating above `medium` only for extremely complex tasks with explicit user authorization). Never hardcode fixed providers or `inherit` outside the router result.
+
+The `creative-web-director` (running on the resolved `director` route) owns the interaction thesis, art direction, scene/state architecture, creative-tech choice, motion hierarchy, fallback strategy and acceptance. It may use Inspo as evidence, never as a template and never to imitate a specific creator.
 
 Reuse the web-design comp pipeline when useful. Visual comps establish composition/material/hierarchy; they cannot specify time. The director must also produce an interaction storyboard/state graph for the key moments.
 
@@ -22,7 +24,7 @@ If the approved brief explicitly requires a rendered marketing/hero video, sched
 
 Without `--apply`, stop after the creative direction, interaction architecture, comp/storyboard and implementation plan.
 
-With `--apply`, Gemini GPT-6.1 Neon/high implements the approved experience. Use the repository's existing motion/render stack where capable; do not add Three.js/GSAP/Lenis/etc. by habit.
+With `--apply`, the router-resolved `builder` implements the approved experience. Use the repository's existing motion/render stack where capable; do not add Three.js/GSAP/Lenis/etc. by habit.
 
 Collect the representative runtime journey once through the compiled shared experience probe; A11Y/PERF/interaction/visual/creative reviewers consume the same bundle at their required depth. The final fresh reviewer must pass:
 

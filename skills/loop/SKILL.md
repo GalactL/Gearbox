@@ -22,7 +22,7 @@ Before planning, run the spec clarification gate. Resolve facts from the repo fi
 
 `--ship` authorizes commit, push, PR creation/update and PR comments only after the loop reaches PASS.
 
-Initialize persistent run state before spec clarification so any blocker is resumable. After clarification resolves and DAG preflight completes, initialize/refresh evidence and resolve model policy. If no policy is stored, ask which allowed model strategy to use and offer to persist it. Then assign every task an engine, model, effort and risk class. In `hybrid`, also precompute its opposite-provider review route with `scripts/review_router.py` so a Claude task is reviewed by Gemini and a Gemini task is reviewed by Claude before integration. For every Gemini candidate, call `scripts/model_router.py` with the task classification and persist its concrete model/effort result in `dag.yaml`; do not choose a Gemini model ad hoc or fall back silently to the Gemini CLI default. `--models ask` forces this prompt; other `--models` values override for the run.
+Initialize persistent run state before spec clarification so any blocker is resumable. After clarification resolves and DAG preflight completes, initialize/refresh evidence and resolve `model_policy` (`hybrid`, `gemini-heavy`, `claude-heavy`, `auto`, `custom`). If no policy is stored, ask which allowed model strategy to use and offer to persist it. All routers (`route_task.py`, `model_router.py`, `gemini_claude_router.py`, `review_router.py`) strictly enforce the active `model_policy`, cap default effort at `medium` (escalating above `medium` only for extremely complex tasks with explicit user authorization), and forbid `inherit` (frontmatter `inherit` model settings and `Model="inherit"`). Assign every task an explicit engine, model, effort and risk class. In `hybrid`, precompute its opposite-provider review route with `scripts/review_router.py` so a Claude task is reviewed by Gemini and a Gemini task is reviewed by Claude before integration; in `gemini-heavy` / `claude-heavy`, use fresh same-provider review. For every Gemini candidate, call `scripts/model_router.py` with the task classification and persist its concrete model/effort result in `dag.yaml`; do not choose a Gemini model ad hoc or fall back silently to the Gemini CLI default. `--models ask` forces this prompt; other `--models` values override for the run.
 
 ## Execute to convergence
 
@@ -34,7 +34,7 @@ Follow the shared loop protocol:
 4. pre-flighted dependency DAG with ready-frontier metadata and concrete routing, followed by the persisted plan-approval gate unless `--auto`;
 5. bounded Claude/Gemini workers with isolated write worktrees, dispatched continuously from the ready frontier;
 6. TDD where useful;
-7. central diff inspection + opposite-provider task review;
+7. central diff inspection + independent task review (opposite-provider in `hybrid`; fresh same-provider in `gemini-heavy` / `claude-heavy`);
 8. delegated mechanical integration via `integrator`;
 9. Ponytail post-integration simplification;
 10. independent review;

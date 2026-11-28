@@ -21,7 +21,7 @@ The active host (Gemini in Antigravity, Claude in Claude Code) schedules and adj
 
 `--ship` authorizes commit, push, PR creation/update and PR comments only after the loop reaches PASS. `--ship` does not imply `--auto`; a non-auto ship run still pauses for plan approval.
 
-Initialize persistent run state before shaping so a clarification blocker survives interruption. After the spec clarification gate resolves and the DAG is pre-flighted, initialize/refresh evidence, resolve model policy, and assign every task an engine, model, effort and risk class. In `hybrid`, also precompute its opposite-provider review route with `scripts/review_router.py` so a Claude task is reviewed by Gemini and a Gemini task is reviewed by Claude before integration. If no model policy is stored, ask which allowed strategy to use and offer to persist it. `--models ask` forces this prompt; other `--models` values override for the run.
+Initialize persistent run state before shaping so a clarification blocker survives interruption. After the spec clarification gate resolves and the DAG is pre-flighted, initialize/refresh evidence, resolve `model_policy` (`hybrid`, `gemini-heavy`, `claude-heavy`, `auto`, `custom`), and assign every task an explicit engine, model, effort and risk class. All routers (`route_task.py`, `model_router.py`, `gemini_claude_router.py`, `review_router.py`) strictly enforce the active `model_policy`, cap default effort at `medium` (escalating above `medium` only for extremely complex tasks with explicit user authorization), and forbid `inherit` (frontmatter `inherit` model settings and `Model="inherit"`). In `hybrid`, precompute each task's opposite-provider review route with `scripts/review_router.py` so a Claude task is reviewed by Gemini and a Gemini task is reviewed by Claude before integration; in `gemini-heavy` / `claude-heavy`, use fresh same-provider review. If no model policy is stored, ask which allowed strategy to use and offer to persist it. `--models ask` forces this prompt; other `--models` values override for the run.
 
 ## 1. GitHub intake
 
@@ -77,7 +77,7 @@ Follow `references/engineering-loop.md` from repository knowledge lookup through
 4. create compact task packets and resolve task/reviewer routing; without `--auto`, persist `PLAN_APPROVAL_REQUIRED`, show the compact plan/routing/ready-frontier summary, release the lock, and stop until explicit approval; with `--auto`, persist the auto-approved plan digest and continue;
 5. allocate Claude/Gemini workers with isolated write worktrees and continuously dispatch the ready frontier;
 6. use RED -> GREEN -> REFACTOR where useful;
-7. inspect worker diffs centrally and adjudicate the required opposite-provider task review;
+7. inspect worker diffs centrally and adjudicate the required independent task review (opposite-provider in `hybrid`; fresh same-provider in `gemini-heavy` / `claude-heavy`);
 8. delegate accepted integration mechanics to `integrator`; conflicts become repair tasks, never parent-authored fixes;
 9. run Ponytail simplification on the integrated change;
 10. run independent review and delegate full-enough verification to `verifier`;

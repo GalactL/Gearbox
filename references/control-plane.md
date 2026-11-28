@@ -35,6 +35,13 @@ Review agents remain read-only.
 
 If a worker result is incomplete, wrong or conflicts with another task, the orchestrator dispatches a repair worker. It does not "finish the last 10 lines" itself.
 
+## Model policy, effort ceiling, and `inherit` ban
+
+- **Strict `model_policy` enforcement**: All routers (`route_task.py`, `model_router.py`, `gemini_claude_router.py`, `review_router.py`, and specialist routers) strictly enforce the active `model_policy` (`hybrid`, `gemini-heavy`, `claude-heavy`, `auto`, `custom`).
+- **Mono-provider policies**: `gemini-heavy` and `claude-heavy` route 100% mono-provider—including directors (`gemini-4-neon-high` for director/Opus roles in `gemini-heavy`) and fresh same-provider review—except for hard capability locks (such as Blender/Godot 3D execution on Gemini).
+- **Default effort ceiling**: Default worker and reviewer effort is capped at `medium` (`effort <= medium`). Escalating above `medium` (`high`, `xhigh`, `max`) is allowed only for extremely complex tasks with explicit user authorization.
+- **No `inherit`**: `model: inherit` in agent/skill frontmatter and `invoke_subagent(..., Model="inherit")` are strictly forbidden. Every delegated dispatch must pass an explicit, router-resolved model.
+
 ## Mechanical enforcement
 
 Gearbox ships a plugin `PreToolUse` guard. While an orchestrated command is active:

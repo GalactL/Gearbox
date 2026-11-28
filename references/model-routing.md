@@ -8,11 +8,18 @@ Before the first implementation worker is dispatched, resolve a model policy. If
 
 Recommended choices:
 
-- `auto`: Gearbox chooses engine, model family and effort per task.
-- `claude-heavy`: prefer Claude workers; Gemini is mainly a stateless second opinion.
-- `hybrid`: choose Claude or Gemini per task. Recommended default.
-- `gemini-heavy`: prefer stateless Gemini for bounded implementation, keep Claude for orchestration/integration/review.
+- `auto`: Gearbox chooses engine, model family and effort per task within the default `effort <= medium` ceiling.
+- `claude-heavy`: 100% mono-provider Claude routing (including directors and fresh same-provider review), except hard capability locks (such as Blender/Godot 3D execution on Gemini).
+- `hybrid`: choose Claude or Gemini per task with opposite-provider review. Recommended default.
+- `gemini-heavy`: 100% mono-provider Gemini routing (including directors—mapping director/Opus roles to `gemini-4-neon-high`—and fresh same-provider review), except hard capability locks.
 - `custom`: user supplies allowed models and optional role constraints.
+
+`model_policy` is strictly enforced by all routers (`route_task.py`, `model_router.py`, `gemini_claude_router.py`, `review_router.py`, `web_design_router.py`, `game_asset_router.py`, and `product_quality_router.py`).
+
+### Effort ceiling and `inherit` ban
+
+- **Default effort ceiling**: All routers cap default effort at `medium` (`effort <= medium`). Escalating above `medium` (`high`, `xhigh`, `max`) is permitted only for extremely complex tasks with explicit user authorization.
+- **No `inherit`**: `model: inherit` in agent/skill frontmatter and `invoke_subagent(..., Model="inherit")` are strictly forbidden. Every worker, director, and reviewer dispatch must specify an explicit, policy-resolved model.
 
 `--models ask` forces the preflight for this run. `--models auto|claude-heavy|hybrid|gemini-heavy` overrides the stored policy for this run. `--no-gemini` removes Gemini from the candidate set.
 
@@ -50,33 +57,25 @@ A completed `model-3d` task always receives the dedicated `review-3d` Carbon gat
 
 ## Web-design directed route
 
-Material web-design tasks use `scripts/web_design_router.py` before ordinary implementation routing.
+Material web-design tasks use `scripts/web_design_router.py` before ordinary implementation routing. The router resolves `director`, `comp_generator`, `builder`, and `reviewer` from `.gearbox/config.md` `model_policy` (or `--policy`) with `effort <= medium` by default (escalating above `medium` only for extremely complex tasks with explicit user authorization):
 
-- direction: Claude Opus 5.5 / high;
-- optional comp generation: Gemini Gemini 4 Neon orchestrating a configured GPT Image renderer; auto for surface/redesign when available;
-- implementation: Gemini Gemini 4 Neon, medium by default and high for full redesign;
-- rendered review: fresh Claude, Sonnet/high for refine/surface and Opus 5.5/high for full redesign.
+- `hybrid` (default cross-provider lane): Claude director, Gemini comp generator and builder, fresh Claude reviewer;
+- `gemini-heavy`: 100% Gemini (`gemini-4-neon-high` for director/Opus roles, Gemini comp generator and builder, fresh Gemini reviewer);
+- `claude-heavy`: 100% Claude for direction, build, and fresh review (preserving hard capability locks when an external renderer is required).
 
 Inspo is a preferred Claude-side evidence capability, not a requirement and never visual authority. Browser/Playwright-style tooling is preferred for implementation/review evidence. A material web-design task cannot reach visual PASS from source inspection alone; missing credible rendered evidence yields `BLOCKED` at the design-review gate.
 
-The lane preserves provider separation: the director decides, Gemini may first generate design-system-grounded desktop/mobile comps, Gemini builds from the approved contract/comp, and a fresh Claude reviewer judges the rendered result including the anti-slop gate. Normal model economics do not downgrade the director or builder within this specialist lane.
+The lane preserves role separation (director decides, optional comp generator produces design-system-grounded desktop/mobile comps, builder implements from the approved contract/comp, and a fresh reviewer judges the rendered result including the anti-slop gate) while strictly honoring `model_policy`.
 
 ## Creative-web route
 
-`creative-web` composes the web-design lane with a harder interaction/creative-tech contract:
-
-- direction: `creative-web-director`, Claude Opus 5.5 / high;
-- optional comp generation: Gemini Gemini 4 Neon / high + configured GPT Image renderer;
-- implementation: Gemini Gemini 4 Neon / high;
-- review: fresh `creative-web-reviewer`, Claude Opus 5.5 / high.
+`creative-web` composes the web-design lane with a harder interaction/creative-tech contract. Resolve `director` (`creative-web-director`), `comp_generator`, `builder`, and `reviewer` (`creative-web-reviewer`) via `scripts/web_design_router.py --creative` under the active `model_policy` and `effort <= medium` default ceiling (escalating above `medium` only with explicit user authorization). In `gemini-heavy`, director/Opus roles map to `gemini-4-neon-high` and review runs on a fresh Gemini reviewer; in `claude-heavy`, all non-capability-locked roles run on Claude.
 
 The reviewer requires `SLOP_GATE`, `INTERACTION_GATE`, and `CREATIVE_GATE`. Creative mode does not grant permission to add WebGL, smooth-scroll libraries, custom cursors, shaders or animation dependencies without a product-grounded interaction thesis and fallback/performance plan.
 
-Use `scripts/web_design_router.py --creative` for the deterministic route.
-
 ## Product/design quality specialist routes
 
-Use `scripts/product_quality_router.py` for these task kinds before normal model economics:
+Use `scripts/product_quality_router.py` for these task kinds before normal model economics. All routes enforce `model_policy` (`gemini-heavy` maps director/Opus roles to `gemini-4-neon-high` with fresh Gemini review; `claude-heavy` stays on Claude) and keep default `effort <= medium` unless explicitly authorized by the user:
 
 | task kind | owner | bounded execution / review |
 |---|---|---|
@@ -237,7 +236,7 @@ A task is not integration-ready until its opposite-provider review has a passing
 
 If the opposite provider is unavailable, do **not** silently substitute a same-provider reviewer in hybrid mode. Mark the task review `BLOCKED` or request an explicit policy override. `--no-gemini` is such an explicit override and disables this cross-provider invariant for that run.
 
-For non-hybrid policies (`claude-heavy`, `gemini-heavy`, `auto` when it resolves to a single provider), use the configured adaptive review behavior unless an explicit cross-provider lens is available.
+For mono-provider policies (`claude-heavy`, `gemini-heavy`), review is strictly 100% same-provider fresh review (never blocking `gemini-heavy` for lacking Claude, or `claude-heavy` for lacking Gemini on non-3D tasks). For `auto` when it resolves to a single provider, use fresh same-provider review unless a cross-provider lens is explicitly configured.
 
 ## Claude routing
 
@@ -252,7 +251,7 @@ Gemini is preferred for a bounded packet with explicit ownership and strong test
 
 ## Claude subagents
 
-Gearbox ships worker agents with fixed effort tiers (`worker-low`, `worker-medium`, `worker-high`, `worker-xhigh`). Their `model` is `inherit`; when Claude Code supports a per-dispatch model override, dispatch the chosen model while selecting the agent whose frontmatter effort matches the route. If a requested model is unavailable, fall back to the closest allowed family and record the fallback in run state.
+Gearbox ships worker agents with explicit models and effort tiers (`worker-low`, `worker-medium`, `worker-high`, `worker-xhigh`). `model: inherit` and `invoke_subagent(..., Model="inherit")` are strictly forbidden—always dispatch with an explicit router-resolved model and keep default effort at or below `medium` unless the user explicitly authorizes escalation. If a requested model is unavailable, fall back to the closest allowed family within the active `model_policy` and record the fallback in run state.
 
 Claude task reviewers have effort-specific profiles (`task-reviewer-low`, `task-reviewer`, `task-reviewer-high`, `task-reviewer-xhigh`) so Gemini-authored work can be reviewed at the matching risk tier. Ponytail simplification stays medium and final cross-review stays high unless risk justifies more.
 
@@ -295,4 +294,4 @@ Routing optimizes successful-work cost, not raw cheapness. A cheap model that fa
 
 ## Architecture-specialist routing
 
-On Antigravity use `scripts/gemini_claude_router.py`: Gemini Neon handles ordinary architecture, Gemini Carbon proposes critical/high-complexity designs, and a fresh Claude Opus independently challenges critical decisions. Never accept a critical design without its required second-provider review. Model slugs are configurable candidates, not verified entitlements.
+On Antigravity use `scripts/gemini_claude_router.py`, which enforces `model_policy` and the `effort <= medium` default ceiling (user-authorized escalation only). In `hybrid`, Gemini Neon handles ordinary architecture, Gemini Carbon proposes critical/high-complexity designs, and a fresh Claude Opus independently challenges critical decisions. In `gemini-heavy`, critical/high-complexity designs and fresh adversarial review stay 100% on Gemini (`gemini-4-neon-high` for director/Opus roles when configured) without blocking on Claude availability. In `claude-heavy`, architecture and fresh adversarial review stay 100% on Claude without blocking on Gemini availability. Never accept a critical design without its required fresh independent review within the active policy. Model slugs are configurable candidates, not verified entitlements.
